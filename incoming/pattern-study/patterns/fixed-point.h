@@ -23,7 +23,7 @@
 // floats in the drawing. 27.3 KB of statics, no PFMem.
 //
 // Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
-// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points. On the way up each point grows a tail at both ends until the tails run past each other, and at the top there are sixty-four sheets and a few long strokes that go from the one eye to the other without a break.
+// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, and the longer they get the fewer there are. At the top there are sixty-four sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in a deep colour, and where the points no longer touch they hang on them like beads. On the way up the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
 // Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
 // Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling. Near the bottom it all swells, and the strokes run straight out of the one eye and into the other. At the very bottom they already bend a little the other way. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
@@ -53,23 +53,25 @@ constexpr int32_t LAID[3] = {3072, 3904, 1216};
 // How far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much less and more at its ends.
 constexpr int32_t STEP = 1074000, AIM[3] = {9466, -11469, 6918};
 // How far the eye swings, 256 to an LED: across, twice, and up and down, twice. And how far below the middle it lies in the middle of K3, and by how much more at either end.
-constexpr int32_t EYE[4] = {2100, 1500, 4200, 1800}, LIES[3] = {7000, -11000, -2200};
+constexpr int32_t EYE[4] = {2100, 1500, 4200, 1800}, LIES[3] = {7000, -8500, -2200};
 // Where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn. And how fast those five go, 2^32 to a round in a millisecond.
-constexpr int32_t AWAY[4] = {12800, 15200, 5700, 6200}, PACE[5] = {157220, 252919, 129877, 280262, 88863};
+constexpr int32_t AWAY[4] = {12800, 15200, 9800, 6200}, PACE[5] = {157220, 252919, 129877, 280262, 88863};
 // How fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round.
 constexpr int32_t SPRING[4] = {943, 210000, 346000, 615200};
 // How fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over.
-constexpr int32_t KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 512, CATCH = 1800000;
+constexpr int32_t KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 384, CATCH = 1800000;
 // How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
 constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
 // How many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more.
 constexpr int32_t DUST[2] = {1700, 250};
-// How much a piece of a stroke may bend: as long as it is, 64 to an LED, by how far it turns, 256 to a radian.
-constexpr int32_t BEND = 160000;
+// How much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian.
+constexpr int32_t BEND = 130000;
 // Half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out.
 constexpr int32_t SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875;
+// How near to true the points begin to swell, 65536 to as far as the sheets hang from it, and how steeply, and how far it is from one sheet to the next, 64 to an LED, when a stroke is torn there.
+constexpr int32_t BARE = 20000, PEARL = 1400, TORN = 2560;
 struct Stop { int32_t at; uint32_t c[5]; };  // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
-constexpr Stop INK[5] = {{0, {0, 0, 0, 0, 0}}, {46, {0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c}}, {128, {0xa08264, 0x0050be, 0x1e14b4, 0xc31955, 0xa00a78}}, {204, {0xf2dcb9, 0x2896ff, 0x4646ff, 0xff5a87, 0xf03cb4}}, {255, {0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffd7d7, 0xffc8eb}}};
+constexpr Stop INK[5] = {{0, {0, 0, 0, 0, 0}}, {46, {0x281a12, 0x3c0614, 0x34002c, 0x00123c, 0x08003c}}, {128, {0xa08264, 0xc31955, 0xa00a78, 0x0050be, 0x1e14b4}}, {204, {0xf2dcb9, 0xff5a87, 0xf03cb4, 0x2896ff, 0x4646ff}}, {255, {0xfffaf0, 0xffd7d7, 0xffc8eb, 0xd7f0ff, 0xc8c8ff}}};
 
 float againK = 0.0f, weightK = 2.0f, pairK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
@@ -79,7 +81,7 @@ static uint16_t px_[N], py_[N], keep_[LARGE / 4 + 1];
 static uint32_t tone_[2048];  // how bright, 64 steps, and within each how far the sheets have slipped, 32
 static int32_t er_[M + 1], ei_[M + 1], gr_[M + 1], gi_[M + 1], grow_[M + 1], lum_[M + 1], blur_[M + 1], when_[M + 1], along_[M + 1];  // one sheet of each that a stroke is drawn through
 static int32_t sx_[M + 1], sy_[M + 1], sr_[M + 1], sf_[M + 1], sh_[M + 1], sg_[M + 1];  // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
-static int32_t fat_, share_, most_, over_, cx_, cy_, side_, cool_;
+static int32_t fat_, share_, most_, over_, cx_, cy_, side_, cool_, slim_;
 static uint16_t lit_[W * H];  // how bright an LED is, and in the low byte how far the sheets have slipped there
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
@@ -185,7 +187,7 @@ static inline void place(int32_t x, int32_t y, int32_t k) {  // where a point li
 }
 static inline bool width(int32_t k, int32_t i, int32_t slip, int32_t edge) {  // how broad it is there, how bright and what colour. It is not there at all when there is no room
   const int64_t wide = ((int64_t)slip * least(over_, 1048576) * grow_[k]) >> 32;
-  const int32_t gap = wide < 65536 ? (int32_t)wide : 65536, broad = clip((gap * fat_) >> 6, SMALL * 16, LARGE * 16 - 1), at = broad >> 6, full = ((keep_[at] + (((keep_[at + 1] - keep_[at]) * (broad & 63)) >> 6)) * share_) >> 8;  // the map shrinks what it carries by as much as it shrinks the step
+  const int32_t gap = wide < 65536 ? (int32_t)wide : 65536, broad = clip((gap * fat_) >> 6, slim_, LARGE * 16 - 1), at = broad >> 6, full = ((keep_[at] + (((keep_[at + 1] - keep_[at]) * (broad & 63)) >> 6)) * share_) >> 8;  // the map shrinks what it carries by as much as it shrinks the step
   const int32_t room = least(full, most_) - i * 16;
   sg_[k] = gap, sr_[k] = broad >> 4, sh_[k] = least(cool_ + ((gap * 14) >> 8), 208);
   sf_[k] = room <= 0 ? 0 : (((lum_[k] * least(room * 1024 / full, 256)) >> 8) * ((edge * clip((20000 - gap) >> 5, 0, 256)) >> 8)) >> 8;
@@ -273,13 +275,14 @@ void draw() {
   fat_ = ((k2 * 82) >> 8) - 38;  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
   const int32_t fine = clip(130 - fat_, 0, 20), sway = fine * 2;  // how much of a fine one fades when it runs fast
   cool_ = 48 + clip(((512 - k2) * 90) >> 8, 0, 90);  // the finer, the deeper the colour a stroke has from the start
-  const int32_t few = least(786432 / half, 256);
-  share_ = (few * (few + 256)) >> 9, most_ = DUST[0] + ((k2 * k2 * DUST[1]) >> 16);  // the longer they are the fewer there is room for
+  slim_ = SMALL * 16 + ((clip(BARE - (mag(turn_) >> 4), 0, BARE) * PEARL) >> 16);  // as they come to lie true the points swell a little, or there would be too little light left
+  const int32_t few = least(786432 / half, 384);
+  share_ = (few * (few + 256)) >> 9, most_ = (DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * most(few, 256) >> 8;  // the longer they are the fewer there is room for
   const int32_t near = 16384 + least(k3, 0), calm = 20480 - ((mag(k3) * 13) >> 4), ax = (((wave(0) * EYE[0] + wave(1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + (((k3 < 0 ? 16384 - ((near * (16384 - AWAY[2]) + ((near * near) >> 14) * AWAY[2]) >> 14) : k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(2) * EYE[2] + wave(3) * EYE[3]) >> 14) * calm) >> 14);
   const int32_t lean = (16384 + ((wave(4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((most(k3, 0) * AWAY[1]) >> 14);
   const int32_t cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14);  // one over the way from the one eye to the other
   cx_ = 2016 + (ax >> 2), cy_ = 4064 + (ay >> 2);
-  const int32_t brief = BEND / (mul(half * 2, size, 24) + 64);  // as long as this, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
+  const int32_t brief = BEND / (mul(half * 2, size, 24) + 64);  // as long as this, its bow counted three times, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
   const int32_t haste = least((mag(spin_) >> 8) * 230 / most(mag(turn_) >> 8, 64), 65535);  // how fast the pile is winding, 256 to as much again in a second
   for (int32_t k = 0; k <= M; k++) {
     const int32_t t = (k - C) * half * 512 / M, g = mul(swell, t, 16), turned = mul(spin, t, 28);
@@ -311,8 +314,12 @@ void draw() {
     if (!room) continue;  // where it is broadest is never at its ends
     const int32_t left = least(X, least(sx_[0], sx_[M])), right = most(X, most(sx_[0], sx_[M])), top = least(Y, least(sy_[0], sy_[M])), low = most(Y, most(sy_[0], sy_[M])), span = most(right - left, low - top), pad = 600 + (span >> 2);
     if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
-    const int32_t bow = most(mag(X * 2 - sx_[0] - sx_[M]), mag(Y * 2 - sy_[0] - sy_[M])), hop = span < brief ? 8 : span < brief * 4 ? 4 : span + bow < brief * 16 ? 2 : 1;
+    const int32_t bow = span + 3 * most(mag(X * 2 - sx_[0] - sx_[M]), mag(Y * 2 - sy_[0] - sy_[M])), hop = bow < brief ? 8 : bow < brief * 4 ? 4 : bow < brief * 16 ? 2 : 1;
     for (int32_t k = hop; k < M; k += hop) if (k != C) place(x, y, k), width(k, i, slip, dim);
+    if (hop == 1) for (int32_t k = 0, was = 256; k <= M; k++) {  // one that comes back from far away has no way across the panel
+      const int32_t next = k < M ? clip((TORN - most(mag(sx_[k + 1] - sx_[k]), mag(sy_[k + 1] - sy_[k]))) >> 2, 0, 256) : 256;
+      sf_[k] = (sf_[k] * least(was, next)) >> 8, was = next;
+    }
     if (sf_[C] && span < sr_[C] * 8) spot(C);
     for (int32_t k = 0; k < M; k += hop) stretch(k, k + hop);
   }
