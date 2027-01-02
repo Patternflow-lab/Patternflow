@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How much of the lace has been combed. It opens down here, where the sticks stand square to each other. On the way up a comb is drawn from the middle towards the top and the bottom. Each stick it passes turns about its own middle and runs on into the next like hair, along curves that part and close round two spots. Halfway there is hair in the middle and lace above and below it. Up here all of it is hair
+// Knob 3: Comb. How much of the lace has been combed. It opens down here, where the sticks stand square to each other. On the way up a comb is drawn from the middle towards the top and the bottom. Under it the sticks go out as they lay in the lace and come up turned about their middles, each running on into the next like hair, along curves that part and close round two spots. Halfway there is hair in the middle and lace above and below it. Up here all of it is hair
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -57,8 +57,8 @@ constexpr int32_t MORE = 260;
 constexpr int32_t GATHER = 216;
 // How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
 constexpr int32_t SOFT = 500;
-// How far from the middle the comb sets in, 64 to an LED, how much of the lace is under it at once to either side, and how much further the light gets along a stick that has been combed, 256 for twice as far.
-constexpr int32_t COMB[3] = {2048, 2048, 218};
+// How far from the middle the comb sets in, 64 to an LED, how far it is from where it starts on the lace to where it is done with it, and how much further the light gets along a stick that has been combed, 256 for twice as far.
+constexpr int32_t COMB[3] = {1024, 4096, 218};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -197,7 +197,7 @@ void update(float dt, const InputFrame& input) {
 
 static bool beyond_;  // whether the light has run past the neighbour of the stick being drawn
 static int32_t near_, past_, dark_;  // how bright that stick is next to its middle or past its neighbour, there without the limits, and at its end, 256 and over to all of it
-static int32_t wide_, drawn_, long_, turned_, gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
+static int32_t wide_, drawn_, long_, gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
 static int32_t wider_[129];  // how much wider the middle is than it was at every 128th of the way out to the rim
 static bool running_;
 
@@ -264,15 +264,15 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   const int32_t warm = running_ && was < 160 ? least(160 - was, 128) : 0;
   if (c0 + (cool_ >> 8) <= 0 && !warm) return;
   const int32_t across = (i + j) & 1;
-  const int32_t turn = clip((drawn_ - least(mag(y), H * 32)) * 256 / COMB[1], 0, turned_);  // how far the comb has got with this one
-  for (int32_t set = turn > 207; set <= (turn > 0); set++) {  // under the comb a stick goes out as it lies in the lace, and comes up as it is combed
+  const int32_t turn = clip((drawn_ - clip(mag(y), COMB[0], H * 32)) * 256 / COMB[1], 0, 256);  // how far the comb has got with this one
+  for (int32_t set = turn > 255; set <= (turn > 0); set++) {  // under the comb a stick goes out as it lies in the lace, and comes up as it is combed
     const int32_t far = set ? wide_ + ((long_ * turn) >> 8) : wide_;  // how far the light has run along this one
     beyond_ = far > 16384;
     const int32_t fall = ((beyond_ ? MORE : SP - 32) * SOFT) >> 8, open = beyond_ ? far - 16384 : far;
     near_ = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past_ = near_ - fall, dark_ = clip(past_, 0, 256);
     const int32_t len = a < 256 || !beyond_ ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8);
     const int32_t born = a > 255 ? 256 : set ? part : beyond_ ? 256 : part + (((256 - part) * least(near_, 256)) >> 8);  // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
-    const int32_t lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn * (turn + 32) / 195)) >> 8;
+    const int32_t lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn)) >> 8;
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
       const int32_t way = (across ? 16384 : 0) + comb_[j * NX + i] * 128;
@@ -296,8 +296,7 @@ void draw() {
   wide_ = (65536 + k1) >> 2;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
   const int32_t shut = most(16384 - wide_, 0) >> 6;
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
-  const int32_t wait = 256 - least(k3 >> 6, 256);
-  drawn_ = COMB[0] + ((k3 * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8, turned_ = 256 - ((wait * wait) >> 8);  // how far out the comb has been drawn, how much further the light gets along what it has passed, and how far it can have got with any stick by now, 256 to done. It is quick at first, so the first click is seen
+  drawn_ = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8;  // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
