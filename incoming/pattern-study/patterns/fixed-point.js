@@ -22,7 +22,7 @@
 // Round:   835
 // ===============================
 // @matrix 64x128
-// @knobs Again=-1..1, Weight=0..4, Pair=0..1, Turn=0.06..1
+// @knobs Again=-1..1, Weight=0..4, Pair=0..1, Turn=-1..1
 // Buttons: K4 tap TODO
 //
 // Knob 1: TODO
@@ -32,26 +32,29 @@ const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const mul = (a, b, n) => floor((a * b) / n); // what a 64 bit product holds, shifted down
-const LOW = [-1, 0, 0, 0.06], HIGH = [1, 4, 1, 1];
+const LOW = [-1, 0, 0, -1], HIGH = [1, 4, 1, 1];
 const WIDE = 32256, TALL = 48640; // the sheet, 256 to an LED. It is twice as wide as the panel and half as high again
 const Q = 16777216; // one, where it has to be fine
-const LAID = [6144, 4736, 640]; // how many sheets, 256 to one: so many at the opening, and K1 adds this and takes that
-const STEP = 1074000, AIM = [9466, 6918]; // how far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, at the low end of K4 and by how much more at the top
+const LAID = [3072, 3904, 1216]; // how many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends
+const STEP = 1074000, AIM = [9466, 6918]; // how far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much more or less at its ends
 const EYE = [2100, 1500, 5600, 4200, 1800]; // where the eye is, 256 to an LED: how far it swings across, twice, how far below the middle it lies, and how far it swings up and down, twice
 const AWAY = [12800, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, and how far it swings round the first, 65536 to a full turn
 const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go, 2^32 to a round in a millisecond
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
-const KICK = 1500000, REST = 900, PUSH = 96; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, and how many milliseconds it pushes for
+const KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 2600000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
-const SMALL = 42, LARGE = 480, SOLID = 90; // the smallest and the largest point, 64 to an LED from its middle to its edge, and from which size on there is one more between every two sheets
-const INK = [[0, 0, 0, 0, 0, 0], [46, 0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c], [128, 0xa08264, 0x0050be, 0x1e14b4, 0xbe1e50, 0xa00a78], [204, 0xf2dcb9, 0x2896ff, 0x4646ff, 0xff6e82, 0xf046b4], [255, 0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffdcd7, 0xffc8eb]]; // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
+const DUST = [3680, 5]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more for every 256th it is turned
+const SMALL = 42, LARGE = 480, REACH = 36909875; // half the width of the finest and the broadest stroke, 64 to an LED, and how far a stroke may swell from its middle, 2^24 to e times as far out
+const INK = [[0, 0, 0, 0, 0, 0], [46, 0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c], [128, 0xa08264, 0x0050be, 0x1e14b4, 0xc31955, 0xa00a78], [204, 0xf2dcb9, 0x2896ff, 0x4646ff, 0xff5a87, 0xf03cb4], [255, 0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffd7d7, 0xffc8eb]]; // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
 
 export function setup(params) {
   const s = params.st = {
     at: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    px: new Uint16Array(N), py: new Uint16Array(N), zx: new Int32Array(N), zy: new Int32Array(N), slip: new Int32Array(N), edge: new Uint16Array(N), big: new Uint16Array(N),
+    px: new Uint16Array(N), py: new Uint16Array(N), 
+    er: new Int32Array(17), ei: new Int32Array(17), gr: new Int32Array(17), gi: new Int32Array(17), grow: new Int32Array(17), lum: new Int32Array(17), blur: new Int32Array(17), when: new Int32Array(17), // one sheet of each that a stroke is drawn through
+    sx: new Int32Array(17), sy: new Int32Array(17), sr: new Int32Array(17), sf: new Int32Array(17), sh: new Int32Array(17), sg: new Int32Array(17), // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
     ph: new Float64Array(5), turn: 0, spin: 0, drive: 0, run: 0, ox: 0, oy: 0, rest: REST, push: 0, left: 0,
-    keep: new Uint16Array(LARGE / 4 + 1), less: new Uint16Array(LARGE / 4 + 1), ink: [0, 1, 2, 3, 4].map(() => new Uint32Array(256)), lit: new Uint16Array(W * H),
+    keep: new Uint16Array(LARGE / 4 + 1), less: new Uint16Array(LARGE / 4 + 1), tone: new Uint32Array(2048), side: 0, lit: new Uint16Array(W * H),
   };
   for (let i = 0; i < N; i++) { // each point where it is farthest from those before it, so that the first few already lie evenly
     let most = -1, x = 0, y = 0;
@@ -71,11 +74,6 @@ export function setup(params) {
   for (let i = SMALL >> 2; i <= LARGE / 4; i++) { // how many of the points there is room for when they are this big, 16 to one
     s.keep[i] = min(div(10321920 + i * 322560, i * i * 16), 32000), s.less[i] = div(1048576, s.keep[i]);
   }
-  for (let i = 0, j = 1; i < 256; i++) {
-    while (i > INK[j][0]) j++;
-    const a = INK[j - 1], b = INK[j], f = div((i - a[0]) * 256, b[0] - a[0]);
-    for (let k = 0; k < 5; k++) s.ink[k][i] = mix(a[k + 1], b[k + 1], f);
-  }
 }
 function deal(s, n) { // chance, from 0 to n - 1
   let h = imul(s.seed ^ 5, 2654435761) >>> 0;
@@ -91,11 +89,23 @@ function sine(p) { // 65536 to a full turn, 16384 to one
   const v = min((t * (25733 + ((u * (((u * 1191) >> 14) - 10539)) >> 14))) >> 14, 16384);
   return p & 32768 ? -v : v;
 }
-function root(n) { // the whole part of the square root of n, up to 65536
-  let r = 0;
-  for (let b = 32768; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
-  return r;
+function far(x, y) { // how long the way x, y is, to one in seventy
+  const a = max(abs(x), abs(y)), b = min(abs(x), abs(y));
+  return a ? a + ((div(b * b, a) * 106) >> 8) : 0;
 }
+function dye(s) { // the colours for the way the sheets are wound: how bright, 64 steps, and within each how far they have slipped, 32
+  for (let v = 1, j = 1; v < 64; v++) {
+    const i = min(((v * 4 + 2) * 19) >> 4, 255);
+    while (i > INK[j][0]) j++;
+    const a = INK[j - 1], b = INK[j], f = div((i - a[0]) * 256, b[0] - a[0]), k = s.side < 0 ? 2 : 4, near = mix(a[1], b[1], f), mid = mix(a[k], b[k], f), wide = mix(a[k + 1], b[k + 1], f);
+    for (let n = 0; n < 32; n++) {
+      const h = clip(div((n * 8 - 44) * 8, 5), 0, 256);
+      s.tone[v * 32 + n] = h < 128 ? mix(near, mid, h * 2) : mix(mid, wide, h * 2 - 256);
+    }
+  }
+}
+
+function wave(s, i) { return sine(floor(s.ph[i] / 65536)); }
 
 export function update(dt, input, params) {
   const s = params.st, knob = (input && input.knobValues) || [], at = s.at;
@@ -109,14 +119,15 @@ export function update(dt, input, params) {
   s.on = 1;
   for (let i = 0; i < 5; i++) s.ph[i] = (s.ph[i] + PACE[i] * ms) % 4294967296;
   s.rest = min(s.rest + ms, REST);
-  if (input && input.btnPressed && input.btnPressed[3]) { // the way they are going, and if they hang still, back through true to the other side
-    const way = abs(s.spin) > 262144 ? s.spin : -s.turn;
-    s.push = div(KICK * s.rest, REST * PUSH) * (way < 0 ? -1 : 1), s.left = PUSH, s.rest = 0;
+  if (input && input.btnPressed && input.btnPressed[3]) { // back through true and over to the other side
+    const way = s.turn > 0 ? -1 : 1, all = KICK + clip(-s.spin * way, 0, 1048576); // what they already go the other way has to be made up first
+    s.push = div((all >> 8) * s.rest, REST * PUSH >> 8) * way, s.left = PUSH, s.rest = 0;
   }
+  const rush = 256 + div((REST - s.rest) * RUSH, REST);
   for (let left = ms; left > 0; left -= 8) { // there are two places where they hang at rest, one wound to the left and one to the right
-    const go = min(left, 8), x = s.turn, on = min(s.left, go);
-    s.drive = (s.drive + SPRING[3] * go) % 4294967296;
-    const pull = x - mul(mul(x, x, 1048576), x, 1048576) - mul(s.spin, SPRING[1], 1048576) + mul(sine(floor(s.drive / 65536)), SPRING[2], 16384);
+    const some = min(left, 8), go = (some * rush) >> 8, x = s.turn, on = min(s.left, some);
+    s.drive = (s.drive + SPRING[3] * some) % 4294967296;
+    const pull = x - mul(mul(x, x, 1048576), x, 1048576) - mul(s.spin, s.rest < REST && (x > 0) === (s.push > 0) ? CATCH : SPRING[1], 1048576) + mul(sine(floor(s.drive / 65536)), SPRING[2], 16384);
     s.spin = clip(s.spin + mul(pull, go * SPRING[0], 1048576) + s.push * on, -2621440, 2621440), s.left -= on;
     s.turn = clip(s.turn + mul(s.spin, go * SPRING[0], 1048576), -1835008, 1835008);
   }
@@ -124,65 +135,109 @@ export function update(dt, input, params) {
   s.ox = (s.ox + DRIFT[0] * ms) % (WIDE * 256), s.oy = (s.oy + DRIFT[1] * ms) % (TALL * 256);
 }
 
-export function draw(display, params) {
-  const s = params.st, { at, zx, zy, slip, edge, big, lit, keep, less, ink } = s, side = s.turn < 0 ? 1 : 3, near = ink[0], mid = ink[side], far = ink[side + 1];
-  const k1 = at[0] >> 2, k3 = at[2] >> 2, k4 = clip((max(at[3] - 3932, 0) * 1089) >> 12, 0, 16384);
-  const half = (LAID[0] + ((k1 * LAID[1]) >> 14) - ((((k1 * k1) >> 14) * LAID[2]) >> 14)) >> 1;
-  const fat = 26 + ((at[1] * 57) >> 16); // how big a point is for how far its sheet has slipped, 128 to where it touches the next
-  const wave = (i) => sine(floor(s.ph[i] / 65536));
-  const aim = AIM[0] + ((k4 * AIM[1]) >> 14), step = mul(s.turn, STEP, 1048576), size = abs(step), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(step, sine(aim), 16384), 10430, 4096);
-  const ax = (wave(0) * EYE[0] + wave(1) * EYE[1]) >> 14, ay = EYE[2] + ((wave(2) * EYE[3] + wave(3) * EYE[4]) >> 14);
-  const lean = (16384 + ((wave(4) * AWAY[1]) >> 14)) & 65535, close = (((16384 - k3) * (16384 - k3)) >> 14) * AWAY[0] >> 14;
-  const cx = (sine((lean + 16384) & 65535) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
-  const ox = s.ox >> 8, oy = s.oy >> 8;
-  for (let i = 0; i < N; i++) {
-    const u = (s.px[i] + ox) % WIDE, v = (s.py[i] + oy) % TALL, x = u - WIDE / 2 - ax, y = v - TALL / 2 - ay;
-    const p = 16384 + ((cx * x - cy * y) >> 14), q = (cx * y + cy * x) >> 14, a = ((x * p - y * q) >> 16), b = (x * q + y * p) >> 16;
-    zx[i] = x, zy[i] = y, big[i] = 0;
-    slip[i] = mul(root(a * a + b * b), size, 2097152); // how far the next sheet slips from under it, 512 to an LED
-    edge[i] = min(min(u, WIDE - u, v, TALL - v) >> 3, 256);
-  }
-  lit.fill(0);
-  const last = ((half >> 8) + 2) * 2, haste = min(div((abs(s.spin) >> 8) * 230, max(abs(s.turn) >> 8, 64)), 65535); // and how fast the pile is winding, 256 to as much again in a second
-  for (let j = -last; j <= last; j++) { // every sheet, and half way between each two
-    const t = j * 32768 + (s.run >> 1), much = min(half - (abs(t) >> 8) + 128, 256); // how far up the pile it lies, and how much of it there is, 256 to all of it
-    if (much <= 0) continue;
-    const along = clip(div((t >> 8) * 128, half) + 128, 0, 256);
-    const lum = (much * ((along * (256 - along) * 236) >> 14)) >> 8;
-    const g = mul(swell, t, 65536), turned = mul(spin, t, 268435456);
-    const blur = clip(mul(abs(t), haste, 65536) - 200, 0, 256); // a point that runs past too fast to follow
-    let e = Q;
-    for (let k = 9; k; k--) e = Q + div(mul(e, g, Q), k);
-    const er = mul(e, sine((turned + 16384) & 65535), 16384), ei = mul(e, sine(turned & 65535), 16384), ar = er >> 12, ai = ei >> 12;
-    const gr = mul(cx, Q - er, 67108864) + mul(cy, ei, 67108864), gi = mul(cy, Q - er, 67108864) - mul(cx, ei, 67108864), grow = e >> 8;
-    for (let i = 0; i < N; i++) {
-      if (!edge[i] || ((j & 1) && big[i] < SOLID)) continue;
-      big[i] = 0;
-      const x = zx[i], y = zy[i];
-      const vx = clip(4096 + ((gr * x - gi * y) >> 14), -32000, 32000), vy = clip((gr * y + gi * x) >> 14, -32000, 32000), under = (vx * vx + vy * vy) >> 9;
-      if (under < 64) continue;
-      const ux = (ar * x - ai * y) >> 14, uy = (ar * y + ai * x) >> 14, over = div(2147483647, under);
-      const X = mul(ux * vx + uy * vy, over, 268435456) + 2016 + (ax >> 2), Y = mul(uy * vx - ux * vy, over, 268435456) + 4064 + (ay >> 2); // where it lands, 64 to an LED
-      if (X < -620 || Y < -620 || X > W * 64 + 560 || Y > H * 64 + 560) continue;
-      const gap = mul(slip[i] * min(over, 262144), grow, 4294967296), r = clip((gap * fat) >> 10, SMALL, LARGE), room = keep[r >> 2] - i * 16; // the map shrinks what it carries by as much as it shrinks the step
-      big[i] = r;
-      if (room <= 0) continue;
-      const apart = r < SOLID ? gap >> 3 : gap >> 4, loose = clip(div((apart - r) * 64, r), 0, 64), full = (((((lum * min((room * less[r >> 2]) >> 10, 256)) >> 8) * edge[i]) >> 8) * (16384 - loose * blur)) >> 14, hue = min((gap * 23) >> 8, 255);
-      if (!full) continue;
-      const out = r + 32, rim = div(8192, r), x0 = max((X - out + 63) >> 6, 0), x1 = min((X + out) >> 6, W - 1), y0 = max((Y - out + 63) >> 6, 0), y1 = min((Y + out) >> 6, H - 1);
-      for (let yy = y0; yy <= y1; yy++) {
-        const dy = yy * 64 - Y, rest = out * out - dy * dy;
-        for (let xx = x0, o = yy * W + x0; xx <= x1; xx++, o++) {
-          const dx = xx * 64 - X, d = rest - dx * dx;
-          if (d <= 0) continue;
-          const v = ((min((d * rim) >> 12, 256) * full) >> 8) * 256 + hue;
-          if (v > lit[o]) lit[o] = v;
-        }
-      }
+function place(s, x, y, k) { // where a point lies on the sheet that k was worked out for
+  const vx = 2048 + ((s.gr[k] * x - s.gi[k] * y) >> 14), vy = (s.gr[k] * y + s.gi[k] * x) >> 14, under = max((vx * vx + vy * vy) >> 9, 64);
+  const ux = (s.er[k] * x - s.ei[k] * y) >> 14, uy = (s.er[k] * y + s.ei[k] * x) >> 14, over = s.over = div(2147483647, under);
+  s.sx[k] = clip(mul(ux * vx + uy * vy, over, 268435456) + s.ax, -16000, 16000), s.sy[k] = clip(mul(uy * vx - ux * vy, over, 268435456) + s.ay, -16000, 20000); // 64 to an LED
+}
+function width(s, k, i, slip, edge) { // how broad it is there, how bright and what colour. It is not there at all when there is no room
+  const gap = s.sg[k] = min(mul(slip * min(s.over, 1048576), s.grow[k], 4294967296), 65536), r = s.sr[k] = clip((gap * s.fat) >> 10, SMALL, LARGE); // the map shrinks what it carries by as much as it shrinks the step
+  const room = min((s.keep[r >> 2] * s.share) >> 8, s.most) - i * 16;
+  s.sh[k] = 48 + min((gap * 14) >> 8, 160);
+  s.sf[k] = room <= 0 ? 0 : (((s.lum[k] * min((((room * s.less[r >> 2]) >> 10) * s.fill) >> 8, 256)) >> 8) * ((edge * clip((20000 - gap) >> 5, 0, 256)) >> 8)) >> 8;
+  return room > 0;
+}
+function spot(s, k) { // a round point of light. Where two meet the brighter is seen
+  const X = s.sx[k], Y = s.sy[k], full = s.sf[k], hue = s.sh[k], out = s.sr[k] + 32, rim = div(8192, s.sr[k]), lit = s.lit;
+  const x0 = max((X - out + 63) >> 6, 0), x1 = min((X + out) >> 6, W - 1), y0 = max((Y - out + 63) >> 6, 0), y1 = min((Y + out) >> 6, H - 1);
+  for (let y = y0; y <= y1; y++) {
+    const dy = y * 64 - Y, rest = out * out - dy * dy;
+    for (let x = x0, o = y * W + x0; x <= x1; x++, o++) {
+      const dx = x * 64 - X, d = rest - dx * dx;
+      if (d <= 0) continue;
+      const v = ((min((d * rim) >> 12, 256) * full) >> 8) * 256 + hue;
+      if (v > lit[o]) lit[o] = v;
     }
   }
+}
+function stretch(s, k, n) { // the stroke from sheet k to sheet n, LED by LED along the way it mostly goes. It gets broader, brighter and bluer evenly as it does
+  const { sx, sy, sr, sf, sh, sg, lit } = s, ax = sx[k], ay = sy[k], ex = sx[n] - ax, ey = sy[n] - ay, out = max(sr[k], sr[n]) + 32;
+  if (!(sf[k] | sf[n]) || max(ax, ax + ex) < -out || min(ax, ax + ex) > W * 64 + out || max(ay, ay + ey) < -out || min(ay, ay + ey) > H * 64 + out) return;
+  const tall = abs(ey) >= abs(ex), ep = tall ? ey : ex, eq = tall ? ex : ey, ap = tall ? ay : ax, aq = tall ? ax : ay, long = abs(ep);
+  if (long < 24) return;
+  const over = div(4194304, far(ex, ey)), up = (ep * over) >> 10, uq = (eq * over) >> 10, past = min(abs(uq) * 4 > abs(up) * 3 ? (out * 3) >> 2 : 32, long >> 1); // which way it runs, 4096 to one. And it runs on past its ends where the next may go by columns and this by rows
+  const p0 = max((min(ap, ap + ep) - past + 63) >> 6, 0), p1 = min((max(ap, ap + ep) + past) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
+  const slope = div(eq * 4096, ep), half = div(out * 4096, abs(up)) + 1, dt = div(ep < 0 ? -1048576 : 1048576, long), dc = up * 64, step = tall ? 1 : W, rim = div(16384, sr[k] + sr[n]);
+  const wr = sr[n] - sr[k], wf = sf[n] - sf[k], wh = sh[n] - sh[k];
+  const rel = div((sr[k] + sr[n]) * 2048, sg[k] + sg[n] + 1), lift = clip((rel - 110) * 4, 0, 256), soft = min(rel, 400) + min(div(98304, sg[k] + sg[n] + 1), 400), fall = div(16777216, soft * soft), blur = (s.blur[k] + s.blur[n]) >> 1, wt = (s.when[n] - s.when[k]) >> 8; // how long a point is for how far it is to the next one, 256 to as long. Where they do not touch they are seen one by one
+  for (let p = p0; p <= p1; p++) {
+    const dp = p * 64 - ap, t = clip((dp * dt) >> 10, -256, 1280), c = aq + ((dp * slope) >> 12), l = max((c - half + 63) >> 6, 0), m = min((c + half) >> 6, edge);
+    if (l > m) continue;
+    let f = sf[k] + ((wf * t) >> 10);
+    if (lift < 256) {
+      const z = (((s.when[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = max(256 - ((z * z * fall) >> 16), lift);
+      f = (f * (w + (((96 - w) * blur) >> 8))) >> 8;
+    }
+    if (f <= 0) continue;
+    const r = sr[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh[k] + ((wh * t) >> 10);
+    let o = tall ? p * W + l : l * W + p, a = (l * 64 - aq) * up - dp * uq;
+    for (let q = l; q <= m; q++, o += step, a += dc) {
+      const e = a >> 12, d = rest - e * e;
+      if (d <= 0) continue;
+      const v = ((min((d * rim) >> 12, 256) * f) >> 8) * 256 + h;
+      if (v > lit[o]) lit[o] = v;
+    }
+  }
+}
+
+export function draw(display, params) {
+  const s = params.st, { at, lit, sx, sy, sr, sf, tone } = s;
+  const k1 = at[0] >> 2, k2 = at[1] >> 8, k3 = at[2] >> 2, k4 = at[3] >> 2;
+  const aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
+  const half = min(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), div(REACH, (swell >> 8) + 1));
+  const fat = s.fat = 30 + ((k2 * 20) >> 8) + ((k2 * k2 * 14) >> 16), fine = clip(130 - fat, 0, 48); // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
+  s.share = min(div(786432, half), 256), s.fill = div(65536, s.share), s.most = DUST[0] + k2 * DUST[1]; // the longer they are the fewer there is room for
+  const ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * (20480 - k3)) >> 14, ay = ((EYE[2] + ((wave(s, 2) * EYE[3] + wave(s, 3) * EYE[4]) >> 14)) * (20480 - k3)) >> 14;
+  const lean = (16384 + ((wave(s, 4) * AWAY[1]) >> 14)) & 65535, close = ((16384 - k3) * AWAY[0]) >> 14;
+  const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
+  s.ax = 2016 + (ax >> 2), s.ay = 4064 + (ay >> 2);
+  const M = clip((mul(half * 2, size, 16777216) + 255) >> 8, 1, 4) * 4, C = M / 2; // through how many sheets a stroke is drawn, so that it bends by no more than a quarter of a radian from one to the next
+  const haste = min(div((abs(s.spin) >> 8) * 230, max(abs(s.turn) >> 8, 64)), 65535); // how fast the pile is winding, 256 to as much again in a second
+  for (let k = 0; k <= M; k++) {
+    const t = div((k - C) * half * 512, M), along = div(k * 256, M), g = mul(swell, t, 65536), turned = mul(spin, t, 268435456);
+    s.blur[k] = clip(mul(abs(t), haste, 65536) - 200, 0, 256); // what runs past too fast to follow
+    s.lum[k] = (((along * (256 - along) * 200) >> 14) * (16384 - fine * s.blur[k])) >> 14, s.when[k] = t - s.run + 32768;
+    let e = Q;
+    for (let n = 9; n; n--) e = Q + div(mul(e, g, Q), n);
+    const er = mul(e, sine(turned + 16384), 16384), ei = mul(e, sine(turned), 16384);
+    s.er[k] = er >> 13, s.ei[k] = ei >> 13, s.grow[k] = e >> 10;
+    s.gr[k] = mul(cx, Q - er, 134217728) + mul(cy, ei, 134217728), s.gi[k] = mul(cy, Q - er, 134217728) - mul(cx, ei, 134217728);
+  }
+  const ox = s.ox >> 8, oy = s.oy >> 8;
+  lit.fill(0);
+  for (let i = 0; i < N && i * 16 < s.most; i++) {
+    const u = (s.px[i] + ox) % WIDE, v = (s.py[i] + oy) % TALL, edge = min(min(u, WIDE - u, v, TALL - v) >> 3, 256), x = u - WIDE / 2 - ax, y = v - TALL / 2 - ay;
+    if (!edge) continue;
+    const p = 16384 + ((cx * x - cy * y) >> 14), q = (cx * y + cy * x) >> 14, slip = mul(far((x * p - y * q) >> 16, (x * q + y * p) >> 16), size, 2097152); // how far the next sheet slips from under it, 512 to an LED
+    const dim = (edge * min((s.most - i * 16) >> 1, 256)) >> 8;
+    place(s, x, y, C);
+    let room = width(s, C, i, slip, dim);
+    const X = sx[C], Y = sy[C], way = mul(s.sg[C] * (half >> 8), s.grow[M], 131072) + 800; // no stroke gets any farther than this
+    if (X < -way || X > W * 64 + way || Y < -way || Y > H * 64 + way) continue;
+    place(s, x, y, 0), room = width(s, 0, i, slip, dim) || room;
+    place(s, x, y, M), room = width(s, M, i, slip, dim) || room;
+    if (!room) continue; // where it is broadest is never at its ends
+    const left = min(X, sx[0], sx[M]), right = max(X, sx[0], sx[M]), top = min(Y, sy[0], sy[M]), low = max(Y, sy[0], sy[M]), span = max(right - left, low - top), pad = 600 + (span >> 2);
+    if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
+    const hop = span < 170 ? min(C, 4) : span < 640 ? 2 : 1; // a small one needs fewer
+    for (let k = hop; k < M; k += hop) if (k !== C) place(s, x, y, k), width(s, k, i, slip, dim);
+    if (sf[C] && span < sr[C] * 8) spot(s, C);
+    for (let k = 0; k < M; k += hop) stretch(s, k, k + hop);
+  }
+  const side = s.turn < 0 ? -1 : 1;
+  if (side !== s.side) s.side = side, dye(s);
   for (let o = 0; o < W * H; o++) {
-    const v = lit[o] >> 8, h = lit[o] & 255, c = !v ? 0 : h < 128 ? mix(near[v], mid[v], h * 2) : mix(mid[v], far[v], h * 2 - 256);
+    const c = tone[(lit[o] >> 10) * 32 + ((lit[o] >> 3) & 31)];
     display.setPixel(o & 63, o >> 6, c >>> 16, (c >> 8) & 255, c & 255);
   }
 }

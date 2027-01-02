@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Pattern: Fixed Point
+// Author:  patternflow-lab
+// Lineage: original, pattern round 833, sheet 835. The dot patterns of Leon
+//          Glass, 1969, on a Moebius map, and the turning is a Duffing
+//          oscillator. From memory
+// Twin:    incoming/pattern-study/patterns/fixed-point.js (the JavaScript is the source of truth)
+//
+// The device's copy of Fixed Point, in the form Pattern Lab's C++ export
+// writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
+// Paste it into Pattern Lab's To hardware and Apply, or build it with
+// firmware/toolchain/port_preset.py and build_module.py into a .pfm.
+//
+// Cost. The map from one sheet to the next is the same for all its points, so
+// a sheet needs one exponential and one sine, and a point needs eight
+// products and one division. Between two sheets only the broad points are
+// laid once more, for the fine ones touch as they are. An LED keeps how
+// bright it is and how far the sheets have slipped there, and the colours are
+// looked up once at the end. K1 at the top is the most there is to draw. No
+// floats in the drawing. @KB@ KB of statics, no PFMem.
+//
+// Buttons: K4 tap TODO
+// Knob 1: TODO
+
+#pragma once
+#include <Arduino.h>
+#include "config.h"
+#include "src/core_display.h"
+#include "src/core_encoders.h"
+#include "src/core_canvas.h"
+#include "src/core_params.h"
+#include "src/core_math.h"
+
+namespace FixedPoint {
+const char* NAME = "Fixed Point";
+const char* const KNOB_LABELS[4] = {"Again", "Weight", "Pair", "Turn"};
+constexpr bool ABSOLUTE_READY = true;
+constexpr int FRAME_W = 64;
+constexpr int FRAME_H = 128;
+
+constexpr int32_t W = FRAME_W, H = FRAME_H, N = 384;  // how many points a sheet has
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
+// The sheet, 256 to an LED. It is twice as wide as the panel and half as high again. And one, where it has to be fine.
+constexpr int32_t WIDE = 32256, TALL = 48640, Q = 16777216;
+// How many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends.
+constexpr int32_t LAID[3] = {3072, 3904, 1216};
+// How far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much more or less at its ends.
+constexpr int32_t STEP = 1074000, AIM[2] = {9466, 6918};
+// Where the eye is, 256 to an LED: how far it swings across, twice, how far below the middle it lies, and how far it swings up and down, twice.
+constexpr int32_t EYE[5] = {2100, 1500, 5600, 4200, 1800};
+// Where the other eye is: 64 LEDs over how far off it is, 16384 to one, and how far it swings round the first, 65536 to a full turn. And how fast those five go, 2^32 to a round in a millisecond.
+constexpr int32_t AWAY[2] = {12800, 6200}, PACE[5] = {157220, 252919, 129877, 280262, 88863};
+// How fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round.
+constexpr int32_t SPRING[4] = {943, 210000, 346000, 615200};
+// How fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over.
+constexpr int32_t KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 2600000;
+// How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
+constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
+// How many points there are at most, 16 to one: so many at the low end of K2, and how many more for every 256th it is turned.
+constexpr int32_t DUST[2] = {3680, 5};
+// Half the width of the finest and the broadest stroke, 64 to an LED, and how far a stroke may swell from its middle, 2^24 to e times as far out.
+constexpr int32_t SMALL = 42, LARGE = 480, REACH = 36909875;
+struct Stop { int32_t at; uint32_t c[5]; };  // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
+constexpr Stop INK[5] = {{0, {0, 0, 0, 0, 0}}, {46, {0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c}}, {128, {0xa08264, 0x0050be, 0x1e14b4, 0xc31955, 0xa00a78}}, {204, {0xf2dcb9, 0x2896ff, 0x4646ff, 0xff5a87, 0xf03cb4}}, {255, {0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffd7d7, 0xffc8eb}}};
+
+float againK = 0.0f, weightK = 2.0f, pairK = 0.0f, turnK = 0.06f;  // where the Lab opens them
+
+static int32_t at_[4], on_, part_, turn_, spin_, run_, ox_, oy_, rest_, push_, left_;
+static uint32_t seed_, ph_[5], drive_;
+static uint16_t px_[N], py_[N], keep_[LARGE / 4 + 1], less_[LARGE / 4 + 1];
+static uint32_t tone_[2048];  // how bright, 64 steps, and within each how far the sheets have slipped, 32
+static int32_t er_[17], ei_[17], gr_[17], gi_[17], grow_[17], lum_[17], blur_[17], when_[17];  // one sheet of each that a stroke is drawn through
+static int32_t sx_[17], sy_[17], sr_[17], sf_[17], sh_[17], sg_[17];  // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
+static int32_t fat_, share_, fill_, most_, over_, cx_, cy_, side_;
+static uint16_t lit_[W * H];  // how bright an LED is, and in the low byte how far the sheets have slipped there
+
+static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
+static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
+static inline int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+static inline int32_t most(int32_t a, int32_t b) { return a > b ? a : b; }
+static inline int32_t mul(int32_t a, int32_t b, int32_t n) { return (int32_t)(((int64_t)a * b) >> n); }
+
+static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
+  uint32_t h = (seed_ ^ 5u) * 2654435761u;
+  h ^= h >> 15, h *= 1274126177u, h ^= h >> 13, seed_ = h;
+  return (int32_t)((((h >> 8) & 65535u) * (uint32_t)n) >> 16);
+}
+static uint32_t mix(uint32_t a, uint32_t b, int32_t f) {  // two colours, 256 to all of the second
+  const uint32_t t = (uint32_t)f, k = 256u - t;
+  return ((((a & 0xff00ffu) * k + (b & 0xff00ffu) * t) >> 8) & 0xff00ffu) | (((((a >> 8) & 255u) * k + ((b >> 8) & 255u) * t) >> 8) << 8);
+}
+static int32_t sine(int32_t p) {  // 65536 to a full turn, 16384 to one
+  const int32_t half = p & 32767, t = half > 16384 ? 32768 - half : half, u = (t * t) >> 14;
+  const int32_t v = least((t * (25733 + ((u * (((u * 1191) >> 14) - 10539)) >> 14))) >> 14, 16384);
+  return p & 32768 ? -v : v;
+}
+static inline int32_t wave(int32_t i) { return sine((int32_t)(ph_[i] >> 16)); }
+static inline int32_t far(int32_t x, int32_t y) {  // how long the way x, y is, to one in seventy
+  x = mag(x), y = mag(y);
+  const int32_t a = most(x, y), b = least(x, y);
+  return a ? a + ((b * b / a * 106) >> 8) : 0;
+}
+static void dye() {  // the colours for the way the sheets are wound
+  for (int32_t v = 1, j = 1; v < 64; v++) {
+    const int32_t i = least(((v * 4 + 2) * 19) >> 4, 255);
+    while (i > INK[j].at) j++;
+    const Stop &a = INK[j - 1], &b = INK[j];
+    const int32_t f = (i - a.at) * 256 / (b.at - a.at), k = side_ < 0 ? 1 : 3;
+    const uint32_t near = mix(a.c[0], b.c[0], f), mid = mix(a.c[k], b.c[k], f), wide = mix(a.c[k + 1], b.c[k + 1], f);
+    for (int32_t n = 0; n < 32; n++) {
+      const int32_t h = clip((n * 8 - 44) * 8 / 5, 0, 256);
+      tone_[v * 32 + n] = h < 128 ? mix(near, mid, h * 2) : mix(mid, wide, h * 2 - 256);
+    }
+  }
+}
+
+void setup() {
+  seed_ = esp_random();
+  on_ = part_ = spin_ = run_ = ox_ = oy_ = push_ = left_ = side_ = 0, rest_ = REST;
+  for (int32_t i = 0; i < 4; i++) at_[i] = 0;
+  for (int32_t i = 0; i < N; i++) {  // each point where it is farthest from those before it, so that the first few already lie evenly
+    int32_t best = -1, x = 0, y = 0;
+    for (int32_t k = 0; k < 8; k++) {
+      const int32_t u = deal(WIDE), v = deal(TALL);
+      int32_t near = 1 << 30;
+      for (int32_t j = 0; j < i && near > best; j++) {
+        const int32_t a = mag(px_[j] - u), b = mag(py_[j] - v), dx = least(a, WIDE - a) >> 2, dy = least(b, TALL - b) >> 2;
+        near = least(near, dx * dx + dy * dy);
+      }
+      if (near > best) best = near, x = u, y = v;
+    }
+    px_[i] = (uint16_t)x, py_[i] = (uint16_t)y;
+  }
+  for (int32_t i = 0; i < 5; i++) ph_[i] = (uint32_t)deal(65536) << 16;
+  turn_ = deal(2) ? 943718 : -943718, drive_ = (uint32_t)deal(65536) << 16;
+  for (int32_t i = SMALL >> 2; i <= LARGE / 4; i++) {  // how many of the points there is room for when they are this big, 16 to one
+    const int32_t n = least((10321920 + i * 322560) / (i * i * 16), 32000);
+    keep_[i] = (uint16_t)n, less_[i] = (uint16_t)(1048576 / n);
+  }
+}
+
+void update(float dt, const InputFrame& input) {
+  float* const knob[4] = {&againK, &weightK, &pairK, &turnK};
+  part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
+  const int32_t ms = part_ / 1000;
+  part_ -= ms * 1000;
+  for (int32_t i = 0; i < 4; i++) {
+    PFParams::apply(input, i, knob[i], LOW_[i], HIGH_[i], (HIGH_[i] - LOW_[i]) / 48.0f);
+    const int32_t to = PFMath::ifloor(*knob[i] * 65536.0f + 0.5f), d = to - at_[i];
+    at_[i] = !on_ || mag(d) < 128 ? to : at_[i] + d * ms / (ms + 40);
+  }
+  on_ = 1;
+  for (int32_t i = 0; i < 5; i++) ph_[i] += (uint32_t)(PACE[i] * ms);
+  rest_ = least(rest_ + ms, REST);
+  if (input.btnPressed[3]) {  // back through true and over to the other side
+    const int32_t way = turn_ > 0 ? -1 : 1, all = KICK + clip(-spin_ * way, 0, 1048576);  // what they already go the other way has to be made up first
+    push_ = (all >> 8) * rest_ / (REST * PUSH >> 8) * way, left_ = PUSH, rest_ = 0;
+  }
+  const int32_t rush = 256 + (REST - rest_) * RUSH / REST;
+  for (int32_t left = ms; left > 0; left -= 8) {  // there are two places where they hang at rest, one wound to the left and one to the right
+    const int32_t some = least(left, 8), go = (some * rush) >> 8, x = turn_, on = least(left_, some);
+    drive_ += (uint32_t)(SPRING[3] * some);
+    const int32_t pull = x - mul(mul(x, x, 20), x, 20) - mul(spin_, rest_ < REST && (x > 0) == (push_ > 0) ? CATCH : SPRING[1], 20) + mul(sine((int32_t)(drive_ >> 16)), SPRING[2], 14);
+    spin_ = clip(spin_ + mul(pull, go * SPRING[0], 20) + push_ * on, -2621440, 2621440), left_ -= on;
+    turn_ = clip(turn_ + mul(spin_, go * SPRING[0], 20), -1835008, 1835008);
+  }
+  run_ = (run_ + STREAM * ms) & 65535;
+  ox_ = (ox_ + DRIFT[0] * ms) % (WIDE * 256), oy_ = (oy_ + DRIFT[1] * ms) % (TALL * 256);
+}
+
+static inline void place(int32_t x, int32_t y, int32_t k) {  // where a point lies on the sheet that k was worked out for
+  const int32_t vx = 2048 + ((gr_[k] * x - gi_[k] * y) >> 14), vy = (gr_[k] * y + gi_[k] * x) >> 14, under = most((vx * vx + vy * vy) >> 9, 64);
+  const int32_t ux = (er_[k] * x - ei_[k] * y) >> 14, uy = (er_[k] * y + ei_[k] * x) >> 14, over = over_ = 2147483647 / under;
+  sx_[k] = clip(mul(ux * vx + uy * vy, over, 28) + cx_, -16000, 16000), sy_[k] = clip(mul(uy * vx - ux * vy, over, 28) + cy_, -16000, 20000);  // 64 to an LED
+}
+static inline bool width(int32_t k, int32_t i, int32_t slip, int32_t edge) {  // how broad it is there, how bright and what colour. It is not there at all when there is no room
+  const int64_t wide = ((int64_t)slip * least(over_, 1048576) * grow_[k]) >> 32;
+  const int32_t gap = wide < 65536 ? (int32_t)wide : 65536, r = clip((gap * fat_) >> 10, SMALL, LARGE);  // the map shrinks what it carries by as much as it shrinks the step
+  const int32_t room = least((keep_[r >> 2] * share_) >> 8, most_) - i * 16;
+  sg_[k] = gap, sr_[k] = r, sh_[k] = 48 + least((gap * 14) >> 8, 160);
+  sf_[k] = room <= 0 ? 0 : (((lum_[k] * least((((room * less_[r >> 2]) >> 10) * fill_) >> 8, 256)) >> 8) * ((edge * clip((20000 - gap) >> 5, 0, 256)) >> 8)) >> 8;
+  return room > 0;
+}
+static void spot(int32_t k) {  // a round point of light. Where two meet the brighter is seen
+  const int32_t X = sx_[k], Y = sy_[k], full = sf_[k], hue = sh_[k], out = sr_[k] + 32, rim = 8192 / sr_[k];
+  const int32_t x0 = most((X - out + 63) >> 6, 0), x1 = least((X + out) >> 6, W - 1), y0 = most((Y - out + 63) >> 6, 0), y1 = least((Y + out) >> 6, H - 1);
+  for (int32_t y = y0; y <= y1; y++) {
+    const int32_t dy = y * 64 - Y, rest = out * out - dy * dy;
+    uint16_t* o = lit_ + y * W + x0;
+    for (int32_t dx = x0 * 64 - X, x = x0; x <= x1; x++, o++, dx += 64) {
+      const int32_t d = rest - dx * dx;
+      if (d <= 0) continue;
+      const int32_t v = ((least((d * rim) >> 12, 256) * full) >> 8) * 256 + hue;
+      if (v > *o) *o = (uint16_t)v;
+    }
+  }
+}
+static void stretch(int32_t k, int32_t n) {  // the stroke from sheet k to sheet n, LED by LED along the way it mostly goes. It gets broader, brighter and bluer evenly as it does
+  const int32_t ax = sx_[k], ay = sy_[k], ex = sx_[n] - ax, ey = sy_[n] - ay, out = most(sr_[k], sr_[n]) + 32;
+  if (!(sf_[k] | sf_[n]) || most(ax, ax + ex) < -out || least(ax, ax + ex) > W * 64 + out || most(ay, ay + ey) < -out || least(ay, ay + ey) > H * 64 + out) return;
+  const bool tall = mag(ey) >= mag(ex);
+  const int32_t ep = tall ? ey : ex, eq = tall ? ex : ey, ap = tall ? ay : ax, aq = tall ? ax : ay, run = mag(ep);
+  if (run < 24) return;
+  const int32_t over = 4194304 / far(ex, ey), up = (ep * over) >> 10, uq = (eq * over) >> 10, past = least(mag(uq) * 4 > mag(up) * 3 ? (out * 3) >> 2 : 32, run >> 1);  // which way it runs, 4096 to one. And it runs on past its ends where the next may go by columns and this by rows
+  const int32_t p0 = most((least(ap, ap + ep) - past + 63) >> 6, 0), p1 = least((most(ap, ap + ep) + past) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
+  if (p0 > p1) return;
+  const int32_t slope = eq * 4096 / ep, half = out * 4096 / mag(up) + 1, dt = (ep < 0 ? -1048576 : 1048576) / run, dc = up * 64, step = tall ? 1 : W, rim = 16384 / (sr_[k] + sr_[n]);
+  const int32_t wr = sr_[n] - sr_[k], wf = sf_[n] - sf_[k], wh = sh_[n] - sh_[k];
+  const int32_t gaps = sg_[k] + sg_[n] + 1, rel = (sr_[k] + sr_[n]) * 2048 / gaps, lift = clip((rel - 110) * 4, 0, 256);  // how long a point is for how far it is to the next one, 256 to as long. Where they do not touch they are seen one by one
+  const bool beads = lift < 256;
+  int32_t fall = 0, blur = 0, wt = 0, soft = 0;
+  if (beads) soft = least(rel, 400) + least(98304 / gaps, 400), fall = 16777216 / (soft * soft), blur = (blur_[k] + blur_[n]) >> 1, wt = (when_[n] - when_[k]) >> 8;
+  for (int32_t p = p0; p <= p1; p++) {
+    const int32_t dp = p * 64 - ap, t = clip((dp * dt) >> 10, -256, 1280), c = aq + ((dp * slope) >> 12), l = most((c - half + 63) >> 6, 0), m = least((c + half) >> 6, edge);
+    if (l > m) continue;
+    int32_t f = sf_[k] + ((wf * t) >> 10);
+    if (beads) {
+      const int32_t z = (((when_[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = most(256 - ((z * z * fall) >> 16), lift);
+      f = (f * (w + (((96 - w) * blur) >> 8))) >> 8;
+    }
+    if (f <= 0) continue;
+    const int32_t r = sr_[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh_[k] + ((wh * t) >> 10);
+    uint16_t* o = lit_ + (tall ? p * W + l : l * W + p);
+    for (int32_t q = l, a = (l * 64 - aq) * up - dp * uq; q <= m; q++, o += step, a += dc) {
+      const int32_t e = a >> 12, d = rest - e * e;
+      if (d <= 0) continue;
+      const int32_t v = ((least((d * rim) >> 12, 256) * f) >> 8) * 256 + h;
+      if (v > *o) *o = (uint16_t)v;
+    }
+  }
+}
+
+void draw() {
+  PFCanvas::setFrame(FRAME_W, FRAME_H);
+  const int32_t k1 = at_[0] >> 2, k2 = at_[1] >> 8, k3 = at_[2] >> 2, k4 = at_[3] >> 2;
+  const int32_t aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
+  const int32_t half = least(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), REACH / ((swell >> 8) + 1));
+  fat_ = 30 + ((k2 * 20) >> 8) + ((k2 * k2 * 14) >> 16);  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
+  const int32_t fine = clip(130 - fat_, 0, 48);  // how much of a fine one fades when it runs fast
+  share_ = least(786432 / half, 256), fill_ = 65536 / share_, most_ = DUST[0] + k2 * DUST[1];  // the longer they are the fewer there is room for
+  const int32_t ax = (((wave(0) * EYE[0] + wave(1) * EYE[1]) >> 14) * (20480 - k3)) >> 14, ay = ((EYE[2] + ((wave(2) * EYE[3] + wave(3) * EYE[4]) >> 14)) * (20480 - k3)) >> 14;
+  const int32_t lean = (16384 + ((wave(4) * AWAY[1]) >> 14)) & 65535, close = ((16384 - k3) * AWAY[0]) >> 14;
+  const int32_t cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14);  // one over the way from the one eye to the other
+  cx_ = 2016 + (ax >> 2), cy_ = 4064 + (ay >> 2);
+  const int32_t M = clip((mul(half * 2, size, 24) + 255) >> 8, 1, 4) * 4, C = M / 2;  // through how many sheets a stroke is drawn, so that it bends by no more than a quarter of a radian from one to the next
+  const int32_t haste = least((mag(spin_) >> 8) * 230 / most(mag(turn_) >> 8, 64), 65535);  // how fast the pile is winding, 256 to as much again in a second
+  for (int32_t k = 0; k <= M; k++) {
+    const int32_t t = (k - C) * half * 512 / M, along = k * 256 / M, g = mul(swell, t, 16), turned = mul(spin, t, 28);
+    blur_[k] = clip(mul(mag(t), haste, 16) - 200, 0, 256);  // what runs past too fast to follow
+    lum_[k] = (((along * (256 - along) * 200) >> 14) * (16384 - fine * blur_[k])) >> 14, when_[k] = t - run_ + 32768;
+    int32_t e = Q;
+    for (int32_t n = 9; n; n--) e = Q + mul(e, g, 24) / n;
+    const int32_t er = mul(e, sine(turned + 16384), 14), ei = mul(e, sine(turned), 14);
+    er_[k] = er >> 13, ei_[k] = ei >> 13, grow_[k] = e >> 10;
+    gr_[k] = mul(cx, Q - er, 27) + mul(cy, ei, 27), gi_[k] = mul(cy, Q - er, 27) - mul(cx, ei, 27);
+  }
+  const int32_t ox = ox_ >> 8, oy = oy_ >> 8;
+  for (int32_t o = 0; o < W * H; o++) lit_[o] = 0;
+  for (int32_t i = 0; i < N && i * 16 < most_; i++) {
+    int32_t u = px_[i] + ox, v = py_[i] + oy;
+    if (u >= WIDE) u -= WIDE;
+    if (v >= TALL) v -= TALL;
+    const int32_t edge = least(least(least(u, WIDE - u), least(v, TALL - v)) >> 3, 256), x = u - WIDE / 2 - ax, y = v - TALL / 2 - ay;
+    if (!edge) continue;
+    const int32_t p = 16384 + ((cx * x - cy * y) >> 14), q = (cx * y + cy * x) >> 14, slip = mul(far((x * p - y * q) >> 16, (x * q + y * p) >> 16), size, 21);  // how far the next sheet slips from under it, 512 to an LED
+    const int32_t dim = (edge * least((most_ - i * 16) >> 1, 256)) >> 8;
+    place(x, y, C);
+    bool room = width(C, i, slip, dim);
+    const int32_t X = sx_[C], Y = sy_[C], way = mul(sg_[C] * (half >> 8), grow_[M], 17) + 800;  // no stroke gets any farther than this
+    if (X < -way || X > W * 64 + way || Y < -way || Y > H * 64 + way) continue;
+    place(x, y, 0), room |= width(0, i, slip, dim);
+    place(x, y, M), room |= width(M, i, slip, dim);
+    if (!room) continue;  // where it is broadest is never at its ends
+    const int32_t left = least(X, least(sx_[0], sx_[M])), right = most(X, most(sx_[0], sx_[M])), top = least(Y, least(sy_[0], sy_[M])), low = most(Y, most(sy_[0], sy_[M])), span = most(right - left, low - top), pad = 600 + (span >> 2);
+    if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
+    const int32_t hop = span < 170 ? least(C, 4) : span < 640 ? 2 : 1;  // a small one needs fewer
+    for (int32_t k = hop; k < M; k += hop) if (k != C) place(x, y, k), width(k, i, slip, dim);
+    if (sf_[C] && span < sr_[C] * 8) spot(C);
+    for (int32_t k = 0; k < M; k += hop) stretch(k, k + hop);
+  }
+  const int32_t side = turn_ < 0 ? -1 : 1;
+  if (side != side_) side_ = side, dye();
+  const uint16_t* o = lit_;
+  for (int32_t y = 0; y < H; y++) for (int32_t x = 0; x < W; x++, o++) {
+    const int32_t v = *o;
+    if (v < 1024) continue;  // setFrame has made it black
+    const uint32_t c = tone_[((v >> 5) & 2016) + ((v >> 3) & 31)];
+    PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+  }
+  PFCanvas::present();
+}
+}  // namespace FixedPoint
