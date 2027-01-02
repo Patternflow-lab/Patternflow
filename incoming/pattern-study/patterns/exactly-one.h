@@ -13,11 +13,11 @@
 //
 // Cost. TBD
 //
-// Buttons: K1 tap strikes the lace from below. From the frame it is pressed a wave runs out from the lit stick nearest the middle, pushes the lace outward as it goes by and lets it back, and lights what had gone dark
-// Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and lie over one another like the threads of a cloth
-// Knob 2: Glow. How long a stick goes on burning. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle. Up here nothing goes out and the whole panel is hot
-// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up each swings round its own middle, and the lace comes apart into strokes. Up here they have all been combed one way, along curves that part and close round two spots
-// Knob 4: Floor. How far the lace is laid down. It opens down here, where it hangs flat behind the glass. Up here it is a floor that runs away from you, with sticks as thick as a finger in front and hairs at the far end
+// Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
+// Knob 1: Stretch. How long the sticks are. Down here each is a single point and the lace is a field of dots. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
+// Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle. From there up the gaps between the sticks begin to glow, and up here nothing goes out and the panel is one hot sheet with a few dark windows
+// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up each swings round its own middle, the newest first. Up here they have all been combed one way, along curves that part and close round two spots
+// Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up its middle comes toward you, so the squares there grow as wide as a thumb and those at the edges are squeezed to hairs
 
 #pragma once
 #include <Arduino.h>
@@ -30,14 +30,14 @@
 
 namespace ExactlyOne {
 const char* NAME = "Exactly One";
-const char* const KNOB_LABELS[4] = {"Stretch", "Glow", "Comb", "Floor"};
+const char* const KNOB_LABELS[4] = {"Stretch", "Glow", "Comb", "Swell"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 // The sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel.
-constexpr int32_t NX = 58, NY = 70, X0 = 29, Y0 = 46, SP = 192, SPOTS_ALL = NX * NY;
+constexpr int32_t NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192, SPOTS_ALL = NX * NY;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
 // A spot that never had a stick, and how old one gets before its place is free again, at least and at most.
 constexpr int32_t NONE = 255, OLD[2] = {14, 44};
@@ -45,25 +45,25 @@ constexpr int32_t NONE = 255, OLD[2] = {14, 44};
 constexpr int32_t RUSH[3] = {224, 4096, 6};
 // How many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more.
 constexpr int32_t CALM[3] = {6, 12, 12};
-// A wave gets so far in a millisecond, 1024 to an LED, holds a spot for so many of them, and pushes it so far.
-constexpr int32_t WAVES = 3, SPREAD = 300, LAST = 450, FAR = 272, SHINE = 214;
-// How far the eye is from the floor, how far it is laid down, 65536 to a turn, and how far it is moved up the panel meanwhile.
-constexpr int32_t DEEP = 4480, LAID = 9075, BACK = 1280;
-// Where the combed strokes part and close, and how many sticks it is from the middle to where the last of them turn.
-constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 3000, EDGE = 24;
+// A ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is.
+constexpr int32_t WAVES = 3, SPREAD = 260, RISE = 100, LAST = 380, REST = 900, SHINE = 244;
+// How far from the middle the lace is pushed up, 64 to an LED, how much wider the middle gets, 16384 to as wide again, and how much of that is kept for the end of the turn.
+constexpr int32_t BALL = 3712, SWOLLEN[2] = {25231, 4915};
+// Where the combed strokes part and close.
+constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 3000;
 // As many as can grow at once.
-constexpr int32_t ENDS = 1024;
+constexpr int32_t ENDS = 768;
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[7] = {{0, 0}, {36, 0x080024}, {87, 0x480054}, {138, 0xc4004e}, {189, 0xff3668}, {230, 0xffc4c4}, {255, 0xfffcf6}};
 
-float stretchK = 0.0f, glowK = 2.0f, combK = 0.0f, floorK = 0.06f;  // where the Lab opens them
+float stretchK = 0.0f, glowK = 2.0f, combK = 0.0f, swellK = 0.06f;  // where the Lab opens them
 
 static int32_t at_[4], on_, part_, f_, rate_, last_, seen_, glow_, life_, count_, wave_;
 static uint32_t seed_;
 static uint8_t age_[SPOTS_ALL], old_[SPOTS_ALL];  // how many rounds ago a stick was laid, and how old the one was that it took the place of
 static int8_t comb_[SPOTS_ALL];  // the shortest way round from how a stick lies to how it is combed, 512 to a turn
 static uint16_t ends_[ENDS], next_[ENDS];
-static int32_t wx_[WAVES], wy_[WAVES], wt_[WAVES];
+static int32_t wx_[WAVES], wy_[WAVES], wt_[WAVES], ws_[WAVES], rest_;
 static uint32_t tone_[256];
 static uint16_t ease_[65];  // how bright so many 64ths of an LED's worth of a stick are, 256 to a whole one
 constexpr int32_t WIDE = W + 2;  // a line may run half over the rim, so there is one LED more on every side
@@ -102,14 +102,13 @@ static uint32_t mix(uint32_t a, uint32_t b, int32_t f) {  // two colours, 256 to
   return ((((a & 0xff00ffu) * k + (b & 0xff00ffu) * t) >> 8) & 0xff00ffu) | (((((a >> 8) & 255u) * k + ((b >> 8) & 255u) * t) >> 8) << 8);
 }
 
-static void lay() {  // a new stick where it has been dark the longest. Every fourth look is at the far end of the floor
+static void lay() {  // a new stick where it has been dark the longest
   int32_t best = -1, top = 0;
   for (int32_t q = 0; q < 16; q++) {
-    const bool far = (q & 3) == 3;
-    const int32_t i = X0 + (far ? deal(45) - 22 : deal(19) - 9), j = far ? 4 + deal(18) : Y0 - 17 + deal(35), o = j * NX + i;
+    const int32_t i = X0 - 10 + deal(21), j = Y0 - 19 + deal(39), o = j * NX + i;
     int32_t m = 80;
     for (int32_t y = -3; y <= 3; y++) for (int32_t x = -3; x <= 3; x++) m = least(m, age_[o + y * NX + x]);
-    const int32_t v = m * 8 + deal(48) - (far ? 64 : 0);
+    const int32_t v = m * 8 + deal(48);
     if (m * 5 >= life_ * 4 && v > top) top = v, best = o;
   }
   if (best < 0 || count_ == ENDS) return;
@@ -134,9 +133,9 @@ static void round_() {  // every end that touches nothing gets a stick across it
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = f_ = last_ = wave_ = 0, seen_ = 1, rate_ = 700 * 256, glow_ = 7680, life_ = 30;
+  on_ = part_ = f_ = last_ = wave_ = 0, rest_ = REST, seen_ = 1, rate_ = 700 * 256, glow_ = 7680, life_ = 30;
   for (int32_t i = 0; i < 4; i++) at_[i] = 0;
-  for (int32_t i = 0; i < WAVES; i++) wx_[i] = wy_[i] = 0, wt_[i] = -1;
+  for (int32_t i = 0; i < WAVES; i++) wx_[i] = wy_[i] = ws_[i] = 0, wt_[i] = -1;
   for (int32_t i = 0, j = 1; i < 256; i++) {
     while (i > INK[j].at) j++;
     tone_[i] = mix(INK[j - 1].c, INK[j].c, (i - INK[j - 1].at) * 256 / (INK[j].at - INK[j - 1].at));
@@ -152,7 +151,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&stretchK, &glowK, &combK, &floorK};
+  float* const knob[4] = {&stretchK, &glowK, &combK, &swellK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000;
@@ -166,6 +165,7 @@ void update(float dt, const InputFrame& input) {
   glow_ = ((1280 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
   life_ = clip(glow_ >> 8, OLD[0], OLD[1]);
   for (int32_t i = 0; i < WAVES; i++) if (wt_[i] >= 0) wt_[i] = wt_[i] + ms > 1000 ? -1 : wt_[i] + ms;
+  rest_ = least(rest_ + ms, REST);
   if (input.btnPressed[0]) {
     int32_t best = 1 << 30;
     const int32_t i = wave_;
@@ -173,7 +173,7 @@ void update(float dt, const InputFrame& input) {
       const int32_t v = age_[(Y0 + y) * NX + X0 + x] * 96 + longer(x * 64, y * 64);
       if (v < best) best = v, wx_[i] = x * SP, wy_[i] = y * SP;
     }
-    wt_[i] = ms, wave_ = (i + 1) % WAVES;
+    wt_[i] = ms, ws_[i] = SHINE * rest_ / REST, rest_ = 0, wave_ = (i + 1) % WAVES;
   }
   const int32_t want = (RUSH[0] + RUSH[1] / (seen_ + RUSH[2])) * 256;
   rate_ += ((want - rate_) * least(ms, 64)) >> 8;
@@ -181,7 +181,7 @@ void update(float dt, const InputFrame& input) {
   while (f_ >= 65536) f_ -= 65536, round_();
 }
 
-static int32_t half_, cool_, comb3_, laid_, ca_, fall_, up_, px_, py_, lit_, scale_;
+static int32_t half_, cool_, comb3_, swell_, more_, flat_, px_, py_, scale_;
 static bool running_;
 
 // Where two sticks meet the brighter is seen. Half an LED's worth of a stick is three quarters as bright.
@@ -189,22 +189,19 @@ static inline void put(uint8_t* at, int32_t c, int32_t part) {
   const int32_t k = (c * ease_[part]) >> 8, was = *at;
   *at = (uint8_t)(k > was ? k : was);
 }
-static void push() {  // where the waves have moved a spot to, and how much they light it
-  const int32_t x0 = px_, y0 = py_;
+static int32_t ring(int32_t x, int32_t y) {  // how hot the rings have made what lies here
+  int32_t hot = 0;
   for (int32_t i = 0; i < WAVES; i++) {
     if (wt_[i] < 0) continue;
-    const int32_t x = x0 - wx_[i], y = y0 - wy_[i], r = longer(x, y), t = wt_[i] - r * 16 / SPREAD;
+    const int32_t t = wt_[i] - longer(x - wx_[i], y - wy_[i]) * 16 / SPREAD;
     if (t <= 0 || t >= LAST) continue;
-    const int32_t u = t * 16384 / LAST, b = (u * (16384 - u)) >> 12, q = (b * b) >> 14, d = (FAR * q) >> 14;  // up and down again, 16384 at the height of it
-    lit_ = most(lit_, q);
-    if (r) px_ += x * d / most(r, 64), py_ += y * d / most(r, 64);
+    hot = most(hot, (ws_[i] * (t < RISE ? t * 256 / RISE : (LAST - t) * 256 / (LAST - RISE))) >> 8);
   }
+  return hot;
 }
-static inline bool lean() {  // and where that is seen once the lace is laid down
-  const int32_t z = 16384 - ((py_ * fall_) >> 10);
-  if (z < 4915) return false;
-  scale_ = 268435456 / z, px_ = (px_ * scale_) >> 14, py_ = (((py_ * ca_) >> 14) * scale_) >> 14;
-  return true;
+static inline void swell() {  // where that is seen with the lace pushed up in the middle
+  if (!swell_) return;
+  scale_ = ((16384 + more_) << 14) / (16384 + ((more_ * least(longer(px_, py_) * 16384 / BALL, 16384)) >> 14)), px_ = (px_ * scale_) >> 14, py_ = (py_ * scale_) >> 14;
 }
 static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t dim, int32_t c0, int32_t heat) {  // a line of light from a to b, shared out between the two LEDs it runs between
   const int32_t ex = bx - ax, ey = by - ay;
@@ -219,53 +216,46 @@ static inline void stroke(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_
   for (int32_t m = m0; m <= m1; m++, d += 64, v += slope, row += step) {
     const int32_t n = v >> 14, b = (v >> 8) & 63, q = mag(d), part = least(64 + far - q, 64);
     if (n < -1 || n > edge) continue;
-    const int32_t h = (clip(c0 + ((q * warm) >> 8), heat, 255) * dim) >> 8;
+    const int32_t h = (((clip(c0 + ((q * warm) >> 8), heat, 255) * dim) >> 8) * part) >> 6;
     uint8_t* at = row + n * over;
-    put(at, h, (part * (64 - b)) >> 6);
-    put(at + over, h, (part * b) >> 6);
+    put(at, h, 64 - b);
+    put(at + over, h, b);
   }
 }
 static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   const int32_t c0 = 255 - ((a * cool_) >> 16), was = a >> 8;
-  if (c0 + (cool_ >> 8) <= 0 && !(running_ && was < 160)) return;
-  const int32_t len = (half_ * part) >> 8, across = (i + j) & 1, x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
+  const int32_t x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
+  const int32_t heat = running_ && was < 160 ? (ring(x, y) * least(160 - was, 128)) >> 7 : 0;
+  if (c0 + (cool_ >> 8) <= 0 && !heat) return;
+  const int32_t len = (half_ * part) >> 8, across = (i + j) & 1, u = clip(comb3_ - (255 - c0) * 20, 0, 16384);  // the hottest turn first
   int32_t ux = across ? 0 : len, uy = across ? len : 0;
-  if (comb3_) {  // those in the middle turn first
-    const int32_t p = mag(i - X0), q = mag(j - Y0), u = clip(comb3_ - least(most(p, q) + ((least(p, q) * 3) >> 3), EDGE) * 32768 / EDGE, 0, 16384);
-    if (u) {
-      const int32_t way = (across ? 16384 : 0) + ((comb_[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
-      ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
-    }
+  if (u) {
+    const int32_t way = (across ? 16384 : 0) + ((comb_[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
+    ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
   }
-  scale_ = 16384, lit_ = 0, px_ = x - ux, py_ = y - uy;
-  if (running_) push();
-  if (laid_ && !lean()) return;
+  scale_ = 16384, px_ = x - ux, py_ = y - uy;
+  swell();
   const int32_t ax = px_, ay = py_, s0 = scale_;
   px_ = x + ux, py_ = y + uy;
-  if (running_) push();
-  if (laid_ && !lean()) return;
-  const int32_t heat = was < 160 ? (((SHINE * lit_) >> 14) * (160 - was)) >> 7 : 0;
-  if (c0 + (cool_ >> 8) <= 0 && !heat) return;
-  stroke(2048 + ax, up_ + ay, 2048 + px_, up_ + py_, least(64 + (((s0 + scale_) * 3) >> 9), 256), c0, least(heat, 255));
+  swell();
+  const int32_t wide = (s0 + scale_) >> 3, steep = (((wide * wide) >> 14) * flat_) >> 10;  // how much closer together they lie here, 16384 for not at all
+  stroke(2048 + ax, 4096 + ay, 2048 + px_, 4096 + py_, least(112 + ((steep * 160) >> 14), 256), c0, heat);
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 10, 65536);
+  const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
   if (k1 < 0) { const int32_t u = (65536 + k1) >> 2; half_ = (SP * ((u * (22118 - ((u * 5734) >> 14))) >> 14)) >> 14; }  // how long half a stick is, 64 to an LED
-  else { const int32_t u = k1 >> 2; half_ = SP + ((u * (230 + ((u * 130) >> 14))) >> 14); }
-  const int32_t f = f_ >> 8, tip = (k4 * (LAID >> 1)) >> 15;
+  else { const int32_t u = k1 >> 2; half_ = SP + ((u * (200 + ((u * 60) >> 14))) >> 14); }
+  const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
-  comb3_ = (at_[2] * 3) >> 2, laid_ = k4 > 0, ca_ = sine(tip + 16384), fall_ = sine(tip) * 1024 / DEEP, up_ = 4096 - ((BACK * k4) >> 16), running_ = false;
+  const int32_t halo = (most(at_[1] - 131072, 0) * 6) >> 12;  // how much of a stick's heat the LEDs beside it get, 256 to all of it
+  more_ = k4 * SWOLLEN[0] / (16384 - ((k4 * SWOLLEN[1]) >> 14)), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, and one over that and one
+  comb3_ = (at_[2] * 84) >> 8, swell_ = k4, running_ = false;
   for (int32_t i = 0; i < WAVES; i++) running_ |= wt_[i] >= 0;
   memset(key_, 0, sizeof key_);
-  for (int32_t j = laid_ ? 1 : Y0 - 25; j < (laid_ ? NY - 1 : Y0 + 25); j++) {
-    int32_t wide = 15;
-    if (laid_) {  // the near rows are wider than the panel
-      px_ = 0, py_ = (j - Y0) * SP - half_;
-      wide = lean() ? least((2048 * 16384 / scale_ + half_) / SP + 2, X0 - 1) : 0;
-    }
-    for (int32_t i = X0 - wide, i1 = least(X0 + wide, NX - 2), o = j * NX + i; i <= i1; i++, o++) {
+  for (int32_t j = Y0 - 23; j <= Y0 + 23; j++) {
+    for (int32_t i = X0 - 13, o = j * NX + i; i <= X0 + 13; i++, o++) {
       const int32_t a = age_[o];
       if (a == NONE) continue;
       if (!a && old_[o] < NONE) stick(i, j, old_[o] * 256 + f, 256);
@@ -273,7 +263,9 @@ void draw() {
     }
   }
   for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) for (int32_t x = 0; x < W; x++, o++) {
-    const uint32_t c = tone_[key_[o]];
+    int32_t h = key_[o];
+    if (halo) h = most(h, (most(most(x ? key_[o - 1] : 0, x < W - 1 ? key_[o + 1] : 0), most(y ? key_[o - WIDE] : 0, y < H - 1 ? key_[o + WIDE] : 0)) * halo) >> 8);
+    const uint32_t c = tone_[h];
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }
   PFCanvas::present();
