@@ -46,10 +46,10 @@ constexpr float LOW_[4] = {-0.25f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] 
 constexpr int32_t GLIDE = 136;
 // The three ways a wall goes: up its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
 constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 9646899, 33554432};
-// How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end a whole wall begins to cool and how much farther a sawn one does.
-constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE[2] = {4800, 9200};
+// How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end it begins to cool.
+constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 12000;
 // How far the walls lie over with K3 down, what the lower half of the knob adds, what the upper half adds and how far they rock, 65536 to a turn. How far the second stack stands from the first, a quarter turn, how much of that K4 takes back and how far it rocks. How far both turn back and forth, how far a wall slants along its edge, and how far that rocks.
-constexpr int32_t LEAN[4] = {3300, 5100, 3500, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
+constexpr int32_t LEAN[4] = {3300, 5100, 3900, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
 // How fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends.
 constexpr int32_t SWINGS = 10; constexpr uint32_t SLOW[SWINGS] = {60, 15, 18, 22, 28, 36, 31, 41, 47, 53};
 // How hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut.
@@ -69,7 +69,7 @@ float bendK = 0.0f, wholeK = 2.0f, leanK = 0.0f, crossK = 0.06f;  // where the L
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static uint32_t seed_, swing_[SWINGS];
 static int32_t way_, pos_[2][3], m_[2][3][3], along_[2][2], flat_[2], cut_[2];
-static uint16_t lag_[2][32], high_[2][1024];
+static uint16_t lag_[2][32], high_[2][32];
 static int32_t slid_[2][32];
 static int32_t bow_[2][76];
 static uint32_t tone_[2][STEPS], ink_[9][STEPS];
@@ -111,7 +111,7 @@ void setup() {
   way_ = deal(65536) * 256;
   for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 3; i++) pos_[f][i] = deal(65536) * 8192;
   for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 32; i++) lag_[f][i] = (uint16_t)deal(65536);
-  for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 1024; i++) high_[f][i] = (uint16_t)deal(65536);
+  for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 32; i++) high_[f][i] = (uint16_t)deal(65536);
   for (int32_t f = 0; f < 2; f++) {
     cut_[f] = 650;
     for (int32_t n = 0, j = 1; n < STEPS; n++) {
@@ -146,7 +146,7 @@ void update(float dt, const InputFrame& input) {
   for (int32_t f = 0; f < 2; f++) {  // how each stack stands. m holds for every way of the three how it runs across the panel, down the panel and into it, 16384 to one
     const int32_t a = (way_ >> 8) + ((TURN[0] * sine(swung(0))) >> 14) + (f ? ACROSS[0] + ((k_[3] * (ACROSS[1] >> 2)) >> 14) + ((ACROSS[2] * sine(swung(1))) >> 14) : 0);
     const int32_t rise = most(k_[2] - 32768, 0);  // the first clicks up lay the walls over the most
-    const int32_t l = LEAN[0] + ((least(k_[2], 32768) * LEAN[1]) >> 15) + ((((rise * (52429 - ((rise * 19661) >> 15))) >> 15) * LEAN[2]) >> 15) + ((LEAN[3] * sine(swung(2 + f))) >> 14), b = TURN[1] + ((TURN[2] * sine(swung(4 + f))) >> 14);
+    const int32_t l = LEAN[0] + ((least(k_[2], 32768) * LEAN[1]) >> 15) + ((((rise * (65535 - rise)) >> 15) * LEAN[2]) >> 15) + ((LEAN[3] * sine(swung(2 + f))) >> 14), b = TURN[1] + ((TURN[2] * sine(swung(4 + f))) >> 14);
     const int32_t ca = sine(a + 16384), sa = sine(a), c = sine(l + 16384), n = sine(l), cb = sine(b + 16384), sb = sine(b);
     const int32_t ex = f ? sa : -sa, ey = f ? -ca : ca, fx = -((n * ca) >> 14), fy = -((n * sa) >> 14);
     int32_t(&m)[3][3] = m_[f];
@@ -159,9 +159,9 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// What is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. A way down that is outside jumps straight to where it comes in again. It looks past the wall but, as far as its end.
+// What is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. A way down that is outside jumps straight to where it comes in again. It looks past the wall but, as far as its end. Where both stacks are cut in the same place the one that has cooled less is seen.
 template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
-  int32_t hit = 8 << 16, end = deep_, there = 256, left = 0;
+  int32_t hit = 8 << 16, end = deep_, there = 256, left = 0, cold = -1;
   for (int32_t f = 0; f < 2 && end; f++) {
     const Stack& s = stack_[f];
     const int32_t q = (s.run + s.ex * x) >> 1, *const bow = bow_[f] + (q >> 15);
@@ -172,10 +172,17 @@ template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
     int32_t plate = a >> 16, side = t ? 2 : 3, out = (v * s.inv[2]) >> 15;
     do {  // one wall after another. A way down that is beside one, or in a gap of it, moves to where the wall begins, if it is still in it there
       const int32_t b = u1 - ((s.r[1] * t) >> 8) + slid_[f][plate & 31], c = b * (1 << MANY) - half_, z = c & 65535;
-      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31] + ((high_[f][((c >> 16) * 7 + plate * 11) & 1023] * loose_) >> 15)) & 65535;
+      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31]) & 65535;
       if ((z <= left2_ + 64) & (d <= TALL + 16)) {
         if (BUT && f * 32 + (plate & 31) == but) t += (((d + 65536 - TALL) * s.inv[0]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip(((wane_ - d) * cool_) >> 8, t, DEEP - 1), there = most(((d + ((t * s.inv[0]) >> 8) - off_) * thin_) >> 12, 0), end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
+        else {
+          const int32_t l = clip(((wane_ - d) * cool_) >> 8, t, DEEP - 1);
+          if (!t && cold >= 0 && l >= cold) break;
+          hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = l, there = most(((d + ((t * s.inv[0]) >> 8) - off_) * thin_) >> 12, 0), end = t;
+          if (side == 3) there = least(there, (v * s.edge) >> 12);
+          if (!t && !f && l) cold = l, end = 1;
+          break;
+        }
       } else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (12 + MANY)) + 1, side = 1;
       else {
         const int32_t to = t + (((d - TALL) * s.inv[0]) >> 14) + 1;
@@ -214,8 +221,8 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t over = most(k_[0] - 13107, 0), bend = ((k_[0] * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 9) >> 5), gone = 65536 - k_[1], x0 = most(gone - 2731, 0) >> 2;  // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
   const int32_t slit = least(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2);  // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
-  const int32_t sawn = least(gone, 8192);  // a whole wall cools and goes in its last few LEDs. A board does both while it is still long, or crumbs of it would be left
-  off_ = sawn >> 1, thin_ = 256 - (sawn >> 6), cool_ = 128 - (sawn >> 7), wane_ = WANE[0] + ((sawn * WANE[1]) >> 13);
+  const int32_t sawn = least(gone, 8192);  // a wall cools first and is seen through after, both while it is still wide, or crumbs of it would be left. Boards take twice as long over it
+  off_ = 2048 + (sawn >> 2), thin_ = 192 - (sawn >> 7), cool_ = 64 - (sawn >> 8), wane_ = WANE + sawn;
   shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
   bool live = false;
   for (int32_t i = 0; i < PULSES; i++) live |= age_[i] < 8192;

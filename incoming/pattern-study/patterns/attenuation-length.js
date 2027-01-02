@@ -26,7 +26,7 @@
 // Buttons: K2 tap sends a pulse down every wall. From the frame it is pressed it leaves the burning edges and runs down the walls at one speed, lights what lay in the dark below, and is gone in six tenths of a second. A tap soon after another is weaker
 // 
 // Knob 1: Bend. How far the walls are bent. Down here they are flat and every edge is a straight line. It opens a little above, where the edges bow. Up here the walls are folded back and forth, the wells are pinched shut and pulled long, and no two are alike
-// Knob 2: Whole. How much of a wall is left. Down here each is sawn into thin boards that stand apart, every one at a height of its own, and they lie over each other like something woven. It opens up here, where the walls are whole. On the way up the boards widen and slide along until they close
+// Knob 2: Whole. How much of a wall is left. Down here each is sawn into thin boards that stand apart in rows like the teeth of a comb, and two of those lie across each other. It opens up here, where the walls are whole. On the way up the boards widen and slide along until they close
 // Knob 3: Lean. How far the walls lie over. Down here they stand nearly upright and there is little to see but thin burning edges on black. It opens halfway up. Up here they lie almost flat under the light, and a few wide faces fill the panel
 // Knob 4: Cross. How the second stack stands to the first. It opens down here, where the two are square to each other and the wells have four sides. On the way up the second turns where it stands and squeezes the wells to long slits. Up here the two lie along each other and there are no wells
 
@@ -37,8 +37,8 @@ const div = (a, b) => trunc(a / b);
 const LOW = [-0.25, 0, -1, 0.06], SPAN = [52429, 32768, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const PER = [6800, 8500, 28600], RATE = [1862, 1781, 4096], BACK = [36909876, 9646899, 33554432]; // the three ways a wall goes: up its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is
-const THICK = 4400, TALL = 56000, MANY = 3, WANE = [4800, 9200]; // how thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end a whole wall begins to cool and how much farther a sawn one does
-const LEAN = [3300, 5100, 3500, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the walls lie over with K3 down, what the lower half of the knob adds, what the upper half adds and how far they rock, 65536 to a turn. How far the second stack stands from the first, a quarter turn, how much of that K4 takes back and how far it rocks. How far both turn back and forth, how far a wall slants along its edge, and how far that rocks
+const THICK = 4400, TALL = 56000, MANY = 3, WANE = 12000; // how thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end it begins to cool
+const LEAN = [3300, 5100, 3900, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the walls lie over with K3 down, what the lower half of the knob adds, what the upper half adds and how far they rock, 65536 to a turn. How far the second stack stands from the first, a quarter turn, how much of that K4 takes back and how far it rocks. How far both turn back and forth, how far a wall slants along its edge, and how far that rocks
 const SLOW = [60, 15, 18, 22, 28, 36, 31, 41, 47, 53]; // how fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends
 const PUSH = 3600000, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
 const RUN = 8, PULSE = 800, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
@@ -50,14 +50,14 @@ const INK = [
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    swing: new Uint32Array(SLOW.length), way: 0, pos: new Int32Array(6), m: new Int32Array(18), e: new Int32Array(4), c: new Int32Array(2), cut: new Int32Array(2), lag: new Uint16Array(64), high: new Uint16Array(2048),
+    swing: new Uint32Array(SLOW.length), way: 0, pos: new Int32Array(6), m: new Int32Array(18), e: new Int32Array(4), c: new Int32Array(2), cut: new Int32Array(2), lag: new Uint16Array(64), high: new Uint16Array(64),
     bow: new Int32Array(152), tone: new Uint32Array(2 * STEPS), ink: new Uint32Array(9 * STEPS), age: new Int32Array(8), loud: new Int32Array(8), next: 0, calm: FULL,
   };
   for (let i = 0; i < SLOW.length; i++) s.swing[i] = deal(s, 65536) * 64;
   s.way = deal(s, 65536) * 256;
   for (let i = 0; i < 6; i++) s.pos[i] = deal(s, 65536) * 8192;
   for (let i = 0; i < 64; i++) s.lag[i] = deal(s, 65536);
-  for (let i = 0; i < 2048; i++) s.high[i] = deal(s, 65536);
+  for (let i = 0; i < 64; i++) s.high[i] = deal(s, 65536);
   for (let f = 0; f < 2; f++) {
     s.cut[f] = 650, s.age[f] = 8192;
     for (let n = 0, j = 1; n < STEPS; n++) {
@@ -106,7 +106,7 @@ export function update(dt, input, params) {
   for (let f = 0; f < 2; f++) { // how each stack stands. m holds for every way of the three how it runs across the panel, down the panel and into it, 16384 to one
     const a = (s.way >> 8) + ((TURN[0] * at(0)) >> 14) + (f ? ACROSS[0] + ((s.k[3] * (ACROSS[1] >> 2)) >> 14) + ((ACROSS[2] * at(1)) >> 14) : 0);
     const rise = max(s.k[2] - 32768, 0); // the first clicks up lay the walls over the most
-    const l = LEAN[0] + ((min(s.k[2], 32768) * LEAN[1]) >> 15) + ((((rise * (52429 - ((rise * 19661) >> 15))) >> 15) * LEAN[2]) >> 15) + ((LEAN[3] * at(2 + f)) >> 14), b = TURN[1] + ((TURN[2] * at(4 + f)) >> 14);
+    const l = LEAN[0] + ((min(s.k[2], 32768) * LEAN[1]) >> 15) + ((((rise * (65535 - rise)) >> 15) * LEAN[2]) >> 15) + ((LEAN[3] * at(2 + f)) >> 14), b = TURN[1] + ((TURN[2] * at(4 + f)) >> 14);
     const ca = sine(a + 16384), sa = sine(a), c = sine(l + 16384), n = sine(l), cb = sine(b + 16384), sb = sine(b);
     const ex = f ? sa : -sa, ey = f ? -ca : ca, fx = -((n * ca) >> 14), fy = -((n * sa) >> 14), m = s.m, o = f * 9;
     s.e[f * 2] = ex, s.e[f * 2 + 1] = ey, s.c[f] = c; // the way along an edge
@@ -143,10 +143,10 @@ export function draw(display, params) {
     for (let i = 0; i < 76; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
   const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - (gone >> 6), shut = (max(32768 - s.k[2], 0) * 1400) >> 15; // three rows of LEDs, and one more
-  const sawn = min(gone, 8192), off = sawn >> 1, thin = 256 - (sawn >> 6), cool = 128 - (sawn >> 7), wane = WANE[0] + ((sawn * WANE[1]) >> 13); // a whole wall cools and goes in its last few LEDs. A board does both while it is still long, or crumbs of it would be left
+  const sawn = min(gone, 8192), off = 2048 + (sawn >> 2), thin = 192 - (sawn >> 7), cool = 64 - (sawn >> 8), wane = WANE + sawn; // a wall cools first and is seen through after, both while it is still wide, or crumbs of it would be left. Boards take twice as long over it
   let row = 0, many0 = 0, many1 = 0;
-  const see = (x, o, but) => { // what is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. It looks past the wall but, as far as its end
-    let hit = 8 << 16, end = deep, there = 256, left0 = 0;
+  const see = (x, o, but) => { // what is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. It looks past the wall but, as far as its end. Where both stacks are cut in the same place the one that has cooled less is seen
+    let hit = 8 << 16, end = deep, there = 256, left0 = 0, cold = -1;
     for (let f = 0; f < 2 && end; f++) {
       const j = f * 3, q = ((e[f * 2] * (2 * x - 63) + e[f * 2 + 1] * (2 * row - 127)) >> 1) + 1228800, i = f * 76 + (q >> 15); // 75 LEDs in is the middle of the panel
       const a = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * row) >> 4) + bow[i] + (((bow[i + 1] - bow[i]) * ((q >> 7) & 255)) >> 8) - (32768 - (THICK >> 1)), v = a & 65535;
@@ -156,7 +156,7 @@ export function draw(display, params) {
       let plate = a >> 16, side = t ? 2 : 3, out = (v * inv[j + 2]) >> 15;
       do { // one wall after another. A way down that is beside one, or in a gap of it, moves to where the wall begins, if it is still in it there
         const b = u1 - ((r[j + 1] * t) >> 8) + ((lag[f * 32 + (plate & 31)] * (gone >> 2)) >> 15), c = (b << MANY) - half, z = c & 65535;
-        const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + (plate & 31)] + ((high[f * 1024 + (((c >> 16) * 7 + plate * 11) & 1023)] * (gone >> 2)) >> 15)) & 65535;
+        const d = (u0 - ((r[j] * t) >> 8) + high[f * 32 + (plate & 31)]) & 65535;
         if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (12 + MANY)) + 1, side = 1;
         else if (d > TALL + 16) { // over the wall that comes up under this one. Where the gap between the two is too thin to be seen whole, the lower one begins at once
           const to = t + (((d - TALL) * inv[j]) >> 14) + 1;
@@ -164,7 +164,14 @@ export function draw(display, params) {
           t = to, side = 0;
         }
         else if (f * 32 + (plate & 31) === but) t += (((d + 65536 - TALL) * inv[j]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), left0 = clip(((wane - d) * cool) >> 8, t, DEEP - 1), there = max(((d + ((t * inv[j]) >> 8) - off) * thin) >> 12, 0), end = t; if (side === 3) there = min(there, (v * edge[f]) >> 12); break; }
+        else {
+          const l = clip(((wane - d) * cool) >> 8, t, DEEP - 1);
+          if (!t && cold >= 0 && l >= cold) break;
+          hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), left0 = l, there = max(((d + ((t * inv[j]) >> 8) - off) * thin) >> 12, 0), end = t;
+          if (side === 3) there = min(there, (v * edge[f]) >> 12);
+          if (!t && !f && l) cold = l, end = 1;
+          break;
+        }
         if (t >= out) plate--, out += inv[j + 2] * 2, t = out - ((THICK * inv[j + 2]) >> 15) + 1, side = 2;
       } while (t < end);
     }
