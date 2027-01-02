@@ -24,7 +24,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Again=-1..1, Weight=1.5..4, Pair=-1..1, Turn=-1..1
-// Buttons: K4 tap bends the step from sheet to sheet over to the other side. It starts round the eye in the frame it is pressed and runs outward: the strokes swing open until they are straight and glow ivory, and go on into the other winding and the other colour. All of it is over in half a second. Pressed again at once it swings slower.
+// Buttons: K4 tap bends the step from sheet to sheet over to the other side. In the frame it is pressed the strokes begin to glow and to swing open, round the eye first, until they are straight and ivory, and they go on into the other winding and the other colour. All of it is over in little more than half a second. Pressed again at once it swings slower.
 //
 // Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, the whole pile turns a little further with every sheet, and the longer the strokes get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in violet, and where the points no longer touch they hang on them like beads. On the way up they turn blue, the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
@@ -47,7 +47,7 @@ const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go,
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
 const KICK = 896000, PUSH = 64, REST = 1200, LEAST = 100; // how hard a tap throws the sheets further apart, 2^20 to as far as they hang from true in a second, and for how many milliseconds, how long until it has all its strength again, and how little it ever has
 const FAST = 55, EASE = 90; // how fast a tap bends the step over to the other side, 16384 to halfway in a millisecond, and how many milliseconds before the end it slows down
-const LATE = 36, RINGS = 22, WIND = [3000, -3600]; // how many milliseconds later each ring is than the one inside it, how many of them there are to an LED, 256 to one, and how far K1 and K4 turn everything round the eyes at their ends, 65536 to a full turn
+const LATE = 10, RINGS = 22, WIND = [3000, -3600]; // how many milliseconds later each ring is than the one inside it, how many of them there are to an LED, 256 to one, and how far K1 and K4 turn everything round the eyes at their ends, 65536 to a full turn
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
 const DUST = [1100, 340]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
 const BEND = 130000; // how much a piece of a stroke may bend: as long as it is and three times its bow, 64 to an LED, by how far it turns, 256 to a radian
@@ -223,7 +223,7 @@ export function draw(display, params) {
   let reach = 0;
   for (let b = 0; b < B; b++) { // the farther from the eye, the longer ago
     const ago = b * LATE - s.tick, i = s.head - (max(ago, 0) >> 3), f = ago & 7, one = s.past[i & 63], two = s.past[(i - 1) & 63], face = ago < 0 ? s.face : one + (((two - one) * f) >> 3);
-    s.bent[b] = (aim * face * side) >> 14, s.tint[b] = face * side < 0 ? 0 : 128, s.heat[b] = min(abs(face) >> 5, 256), reach = max(reach, mul(size, sine(s.bent[b] + 16384), 16384)); // halfway over the strokes are straight and all ivory
+    s.bent[b] = (aim * face * side) >> 14, s.tint[b] = face * side < 0 ? 0 : 128, s.heat[b] = abs(face) >> 6, reach = max(reach, mul(size, sine(s.bent[b] + 16384), 16384)); // halfway over the strokes are straight and all ivory
   }
   const half = min(LAID[0] + ((k1 * LAID[k1 > 0 ? 3 : 1]) >> 14) + ((((k1 * k1) >> 14) * LAID[k1 > 0 ? 4 : 2]) >> 14), div(REACH, (reach >> 8) + 1));
   const fat = s.fat = ((k2 * 82) >> 8) - 38, fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast

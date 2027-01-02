@@ -22,7 +22,7 @@
 // end. The bottom of K2 and the top of K3 are the most there is to draw. No
 // floats in the drawing. 27.3 KB of statics, no PFMem.
 //
-// Buttons: K4 tap bends the step from sheet to sheet over to the other side. It starts round the eye in the frame it is pressed and runs outward: the strokes swing open until they are straight and glow ivory, and go on into the other winding and the other colour. All of it is over in half a second. Pressed again at once it swings slower.
+// Buttons: K4 tap bends the step from sheet to sheet over to the other side. In the frame it is pressed the strokes begin to glow and to swing open, round the eye first, until they are straight and ivory, and they go on into the other winding and the other colour. All of it is over in little more than half a second. Pressed again at once it swings slower.
 // Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, the whole pile turns a little further with every sheet, and the longer the strokes get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in violet, and where the points no longer touch they hang on them like beads. On the way up they turn blue, the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
 // Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
@@ -63,7 +63,7 @@ constexpr int32_t KICK = 896000, PUSH = 64, REST = 1200, LEAST = 100;
 // How fast a tap bends the step over to the other side, 16384 to halfway in a millisecond, and how many milliseconds before the end it slows down.
 constexpr int32_t FAST = 55, EASE = 90;
 // How many milliseconds later each ring is than the one inside it, how many of them there are to an LED, 256 to one, and how far K1 and K4 turn everything round the eyes at their ends, 65536 to a full turn.
-constexpr int32_t LATE = 36, RINGS = 22, WIND[2] = {3000, -3600};
+constexpr int32_t LATE = 10, RINGS = 22, WIND[2] = {3000, -3600};
 // How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
 constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
 // How many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more.
@@ -284,7 +284,7 @@ void draw() {
   int32_t reach = 0;
   for (int32_t b = 0; b < B; b++) {  // the farther from the eye, the longer ago
     const int32_t ago = b * LATE - tick_, i = head_ - (most(ago, 0) >> 3), f = ago & 7, one = past_[i & 63], two = past_[(i - 1) & 63], face = ago < 0 ? face_ : one + (((two - one) * f) >> 3);
-    bent_[b] = (aim * face * side) >> 14, tint_[b] = face * side < 0 ? 0 : 128, heat_[b] = least(mag(face) >> 5, 256), reach = most(reach, mul(size, sine(bent_[b] + 16384), 14));  // halfway over the strokes are straight and all ivory
+    bent_[b] = (aim * face * side) >> 14, tint_[b] = face * side < 0 ? 0 : 128, heat_[b] = mag(face) >> 6, reach = most(reach, mul(size, sine(bent_[b] + 16384), 14));  // halfway over the strokes are straight and all ivory
   }
   const int32_t half = least(LAID[0] + ((k1 * LAID[k1 > 0 ? 3 : 1]) >> 14) + ((((k1 * k1) >> 14) * LAID[k1 > 0 ? 4 : 2]) >> 14), REACH / ((reach >> 8) + 1));
   fat_ = ((k2 * 82) >> 8) - 38;  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
