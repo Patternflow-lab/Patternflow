@@ -13,10 +13,10 @@
 //
 // Cost. Sixteen seconds of three turning shells are kept, 32 times to a second.
 // A frame first looks up how far round each shell was for every quarter of an
-// LED away from the lamp, 576 of them. Where an LED is comes from two
-// divisions for every four, and then it is a few products for each shell its
-// light has gone through. There
-// are no floats in the drawing. 29 KB of statics, no PFMem.
+// LED away from the lamp, 576 of them. Where an LED is comes from one division
+// for every four, and then it is a few products for each shell its light has
+// gone through. There are no floats in the drawing. 23.5 KB of statics, no
+// PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -44,17 +44,17 @@ constexpr int32_t GLIDE = 136;
 // How far out each shell is, 4 to an LED, and how many plates are on it all the way round.
 constexpr int32_t START[SHELLS] = {-48, 80, 190}, PLATES[SHELLS] = {13, 9, 17};
 // How far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap.
-constexpr int32_t DRIFT[SHELLS] = {600, -480, 390}; constexpr uint32_t ROCK[SHELLS] = {17800000, 23900000, 15600000}; constexpr int32_t FAR[SHELLS] = {2496, 1924, 2539};
+constexpr int32_t DRIFT[SHELLS] = {460, -380, 310}; constexpr uint32_t ROCK[SHELLS] = {17800000, 23900000, 15600000}; constexpr int32_t FAR[SHELLS] = {2496, 1924, 2539};
 // K4 turns the light round the lamp on its way, farther out and farther, and back again. How far out the corners are, 4 to an LED, and how far it has been turned there, 65536 to all the way round.
-constexpr int32_t CORNERS = 5, FOLDS[CORNERS][2] = {{0, 0}, {110, 4500}, {260, -3000}, {460, 2000}, {700, -1500}};
+constexpr int32_t CORNERS = 4, FOLDS[CORNERS][2] = {{0, -3000}, {120, 4500}, {320, -4500}, {600, 3000}};
 // How many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down.
-constexpr int32_t SLOW[2] = {4700, 25000};
+constexpr int32_t SLOW[2] = {4700, 20000};
 // Where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add.
 constexpr int32_t LX = -160, LY = -288, OUT = 329, SPREAD[3] = {5400, 5600, 700};
 // How wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. And how wide with K2 up.
 constexpr int32_t THREAD = 300, WHOLE = 40000;
-// How far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second.
-constexpr int32_t KICK = 24576, CALM = 2560, EASE = 900;
+// How far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, at one speed, 1024 to a second.
+constexpr int32_t KICK = 24576, CALM = 2560, EASE = 410;
 // How many ticks the lamp is white, at least and up to so much more, and how many it is not. And how much of the way from one to the other it goes in a tick, 256 to all of it.
 constexpr int32_t HOLD[2][2] = {{56, 56}, {40, 40}}, TURN = 18;
 
@@ -130,7 +130,7 @@ static void tick() {  // one moment more of every shell, and of the lamp
   for (int32_t b = 0; b < SHELLS; b++) {
     at_[b] = (at_[b] + rate_[b]) & 65535, rock_[b] += ROCK[b], rock_[b + SHELLS] += ROCK[b] * 5u / 4u;
     gone_[b][head_] = (uint16_t)at_[b];
-    swung_[b][head_] = (int16_t)((FAR[b] * sine((int32_t)(rock_[b] >> 16)) + ((FAR[b] * 5) >> 3) * sine((int32_t)(rock_[b + SHELLS] >> 16))) >> 14);
+    swung_[b][head_] = (int16_t)((FAR[b] * sine((int32_t)(rock_[b] >> 16)) + (FAR[b] >> 1) * sine((int32_t)(rock_[b + SHELLS] >> 16))) >> 14);
   }
   if (--next_ <= 0) lamp_ = 1 - lamp_, next_ = HOLD[lamp_][0] + deal(HOLD[lamp_][1]);
   hue_[head_] = (uint8_t)clip(hue_[(head_ - 1) & (PAST - 1)] + (lamp_ ? TURN : -TURN), 0, 255);
@@ -168,7 +168,7 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (input.btnPressed[2]) push_ += KICK * calm_ / CALM, calm_ = 0, rest_ = EASE;
-  const int32_t go = rest_ <= t * 2 ? push_ : push_ * t * 2 / rest_;
+  const int32_t go = rest_ <= t ? push_ : push_ * t / rest_;
   push_ -= go, rest_ = most(0, rest_ - t), slid_ = (slid_ + go) & 65535, calm_ = least(CALM, calm_ + t);
   for (late_ += t; late_ >= 32; late_ -= 32) tick();
 }
