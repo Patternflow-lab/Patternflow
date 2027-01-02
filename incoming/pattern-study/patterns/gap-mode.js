@@ -26,7 +26,7 @@
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
-// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up a thin line lights up along the middle of each slab and widens to its faces with every click, while the gaps grow dim. Up here the gaps are black and every slab glows, and the harder it is pressed the whiter it burns
+// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. The first clicks draw a thin line along the middle of each slab while the gaps grow dim. Two thirds of the way up the lines are all there is, and from there they widen to the faces. Up here the gaps are black and every slab glows, and the harder it is pressed the whiter it burns
 // Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first clicks cut each of them in two from end to end, and the cut lights up as it opens. On the way up the halves get shorter and thinner, move apart and turn away from each other. Up here there are twice as many and the gaps are short strokes all over
 
 const W = 64, H = 128, N = 10; // how many bodies there are. K4 makes two of each
