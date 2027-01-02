@@ -154,7 +154,8 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { at, age, old, comb, key, glow } = s;
   const k1 = at[0], k3 = (at[2] * 70) >> 8, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
-  const beyond = k1 > 0, u1 = 16384 - ((beyond ? k1 : 65536 + k1) >> 2), near = 256 - ((u1 * u1) >> 20), past = (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2, shut = 16384 - open;
+  const near = beyond ? 256 - ((((shut * shut) >> 14) * shut) >> 20) : (open * (24576 - (open >> 1))) >> 20, past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const halo = (max(at[1] - 98304, 0) * 9) >> 13; // how much of a stick's heat the LEDs beside it get, 256 to all of it
   const more = div(k4 * SWOLLEN[0], 16384 - ((k4 * SWOLLEN[1]) >> 14)), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, and one over that and one

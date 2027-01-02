@@ -249,8 +249,9 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
   beyond_ = k1 > 0;
-  const int32_t u1 = 16384 - ((beyond_ ? k1 : 65536 + k1) >> 2);
-  near_ = 256 - ((u1 * u1) >> 20), past_ = (near_ * near_ * near_) >> 16;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const int32_t open = (beyond_ ? k1 : 65536 + k1) >> 2, shut = 16384 - open;
+  near_ = beyond_ ? 256 - ((((shut * shut) >> 14) * shut) >> 20) : (open * (24576 - (open >> 1))) >> 20;
+  past_ = beyond_ ? (near_ * open) >> 14 : (near_ * near_ * near_) >> 16;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t halo = (most(at_[1] - 98304, 0) * 9) >> 13;  // how much of a stick's heat the LEDs beside it get, 256 to all of it
