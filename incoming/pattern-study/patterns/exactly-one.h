@@ -48,7 +48,7 @@ constexpr int32_t CALM[3] = {6, 12, 12};
 // A ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one.
 constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244;
 // How far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again.
-constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 116;
+constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 96;
 // Where the combed strokes part and close.
 constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 7186;
 // How far past its neighbour half a stick goes.
@@ -57,8 +57,8 @@ constexpr int32_t MORE = 260;
 constexpr int32_t GATHER = 216;
 // How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
 constexpr int32_t SOFT = 500;
-// Where K3 has drawn in all of the lace, and how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far.
-constexpr int32_t COMB[2] = {18000, 218};
+// Where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn.
+constexpr int32_t COMB[3] = {18000, 218, 8192};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -197,7 +197,7 @@ void update(float dt, const InputFrame& input) {
 
 struct Reach { bool on, beyond; int32_t near, past, dark; };
 static Reach sets_[2], now_;
-static int32_t gather_, cool_, swell_, more_, ball_, flat_, px_, py_, press_;
+static int32_t gather_, square_, cool_, swell_, more_, ball_, flat_, px_, py_, press_;
 static bool running_;
 
 // Where two sticks meet the brighter is seen.
@@ -267,7 +267,7 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
     if (!sets_[set].on) continue;
     now_ = sets_[set];
     const int32_t len = a < 256 || !now_.beyond ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8);
-    const int32_t lit = a > 255 ? 256 : set ? part : now_.beyond ? 256 : part + (((256 - part) * least(now_.near, 256)) >> 8);  // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
+    const int32_t born = a > 255 ? 256 : set ? part : now_.beyond ? 256 : part + (((256 - part) * least(now_.near, 256)) >> 8), lit = set ? born : (born * square_) >> 8;  // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
       const int32_t way = (across ? 16384 : 0) + comb_[j * NX + i] * 128;
@@ -295,8 +295,9 @@ void draw() {
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
   const int32_t k3 = at_[2] >> 1, wide = (65536 + k1) >> 2, shut = most(16384 - wide, 0) >> 6;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
-  sets_[0].on = sets_[1].on = false;  // as K3 goes up it is drawn in along the square ones and runs out along the combed
-  if (k3 < COMB[0]) sets_[0] = reach((wide * (16384 - k3 * 16384 / COMB[0])) >> 14);
+  sets_[0].on = sets_[1].on = false;  // as K3 goes up the square ones go out while it is drawn in along them, and it runs out along the combed
+  if (k3 < COMB[0]) sets_[0] = reach((wide * (16384 - ((k3 * COMB[2]) >> 14))) >> 14);
+  square_ = 256 - k3 * 256 / COMB[0];
   if (k3) sets_[1] = reach(((wide + ((least(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14);
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer

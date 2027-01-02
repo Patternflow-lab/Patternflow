@@ -38,14 +38,14 @@ const NONE = 255, OLD = [14, 44]; // a spot that never had a stick, and how old 
 const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in a 1024th of a second: always so much, and so much shared by all the ends and six more
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
 const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
-const BALL = [448, 3008], SWOLLEN = 116; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
+const BALL = [448, 3008], SWOLLEN = 96; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
 const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed strokes part and close
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
 const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
-const COMB = [18000, 218]; // where K3 has drawn in all of the lace, and how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far
+const COMB = [18000, 218, 8192]; // where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
@@ -169,7 +169,7 @@ export function draw(display, params) {
     const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0;
     return [beyond, near, near - fall, clip(near - fall, 0, 256)];
   };
-  const sets = [k3 < COMB[0] ? reach((wide * (16384 - div(k3 * 16384, COMB[0]))) >> 14) : 0, k3 ? reach(((wide + ((min(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14) : 0]; // as K3 goes up it is drawn in along the square ones and runs out along the combed
+  const sets = [k3 < COMB[0] ? reach((wide * (16384 - ((k3 * COMB[2]) >> 14))) >> 14) : 0, k3 ? reach(((wide + ((min(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14) : 0], square = 256 - div(k3 * 256, COMB[0]); // as K3 goes up the square ones go out while it is drawn in along them, and it runs out along the combed
   let beyond, near, past, dark;
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
@@ -233,7 +233,7 @@ export function draw(display, params) {
       if (!sets[set]) continue;
       [beyond, near, past, dark] = sets[set];
       const len = a < 256 || !beyond ? (SP * part) >> 8 : SP + ((MORE * min(a - 256, 256)) >> 8);
-      const lit = a > 255 ? 256 : set ? part : beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8); // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
+      const born = a > 255 ? 256 : set ? part : beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8), lit = set ? born : (born * square) >> 8; // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
       let ux = across ? 0 : len, uy = across ? len : 0;
       if (set) {
         const way = (across ? 16384 : 0) + comb[j * NX + i] * 128;
