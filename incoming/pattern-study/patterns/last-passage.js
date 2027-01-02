@@ -8,8 +8,8 @@
 //          the right, mint and teal where it went to the left, and in five
 //          seconds half of that is gone. So the string is wherever the pale
 //          edge is, and behind it lie the places where it turned back before,
-//          the newer over the older. A shutter closes over the panel about
-//          twice in a second. What the string sweeps then gets no light, and
+//          the newer over the older. About twice in a second a shutter runs
+//          down the panel. What the string sweeps behind it gets no light, and
 //          so the sweeps are cut along the lines where the string was. Every
 //          three to six seconds something plucks it, and a bulge runs out to
 //          both ends and back.
@@ -23,12 +23,12 @@
 // ===============================
 // @matrix 64x128
 // @knobs Ripple=-1..1, Shutter=0..4, Steps=0..1, Pin=0.06..1
-// Buttons: K2 tap plucks the string halfway down. From the frame it is pressed it swells toward the emptier side, and the bulge parts in two and runs to both ends. The shutter stands open for a third of a second, so the bulge is lit whole. A tap within a second and a half of the last one plucks it less
+// Buttons: K2 tap plucks the string halfway down. From the frame it is pressed it swells toward the emptier side, and the bulge parts in two and runs to both ends. For half a second the light does not wait for the shutter, so the bulge is lit whole. A tap within a second and a half of the last one plucks it less
 //
 // Knob 1: Ripple. How much the string bends. Down here it is as straight as a bar, and it swings about one point and paints a fan to either side of it. It opens halfway up, with a few slow bends. Up here it winds from edge to edge five times over, and the fans have become tongues that reach in from both sides
 // Knob 2: Shutter. How long the light is kept from the panel, twice in a second. Down here never, and what the string sweeps is one piece. It opens halfway up, where dark gaps cut it into leaves. Up here little gets through, and of every sweep a few bright strokes are left
-// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, every length of it straightens, slides away from the next and leans the other way, a little farther with every click, and up here they all but lie down and the panel is a stack of zigzags
-// Knob 4: Pin. How tightly the string is held in three places. It opens down here, where it hangs free. On the way up it is drawn to a pin at the right edge, and then to one above and one below it at the left edge, and up here it can only swing between them, and the sweeps are spindles that come to a point at each
+// Knob 3: Steps. How far the string is broken into steps. It opens down here, where it is whole. On the way up it parts in eight places, the lengths straighten and slide apart, and each leans the other way from the next, farther with every click. Up here they all but lie down and the panel is a stack of zigzags
+// Knob 4: Pin. How tightly the string is held in three places. It opens down here, where it hangs free. On the way up it is drawn to a pin at the right edge, and then to one above and one below it at the left edge, and up here it can only swing between them, and the sweeps are spindles with a narrow neck at each
 
 const W = 64, H = 128, MODES = 6, PAST = 256, BINS = 512; // the string is a sum of so many partials. So many moments are kept, 32 to a second, and light is so many steps old, 64 to a second
 const { max, min, abs, floor, imul, trunc } = Math;
@@ -43,11 +43,12 @@ const BUMP = [1230, 2370, 2050, 1500, 900, 500], PULL = [5, 13, 21, 28, 32, 33, 
 const WAIT = [96, 96], ENDS = [6554, 52429], STRONG = [20, 16]; // how long until it is plucked again, at least and up to so much more, how far down the string, 65536 to all of it, and by how many LEDs
 const CALM = 48, TAP = 60; // how long before a tap counts in full, and by how many LEDs it plucks
 const PER = 896, SHUT = [360, -320, 560]; // the shutter opens anew every so often, 2048 to a second, and for so much of that K2, its square and its cube keep it shut
-const HELD = 12, AJAR = [240, 4]; // a tap throws it open and keeps it there for so many ticks, so that what the string sweeps then is lit whole: to where in its round, and how fast it goes on meanwhile
+const ROLL = 3; // and it runs down the panel. Every row sees it so much later than the one above
+const HELD = 16; // after a tap a light of its own stays on for so many ticks, so that what the string sweeps then is lit whole
 const FADE = [216, 13108, 400], EMBER = 520; // how fast the light goes, and the pale edge, and the embers, 65536 to a halving. And how much there is of those
 const REST = [3, 13]; // K1 also gives it a bend to sway about, so many half waves of it from top to bottom, and so many LEDs to either side
 const CUTS = [0, 12, 30, 41, 62, 73, 92, 106, 128], SLIDE = [10, -13, 14, -10, 13, -14, 11, -10]; // where K3 breaks the string, and how many LEDs each length of it slides to the right
-const LEAN = [128, -128, 128, -128, 128, -128, 128, -128]; // and how far it leans, 64 to an LED in every row
+const LEAN = [64, -64, 64, -64, 64, -64, 64, -64]; // and how far it leans, 64 to an LED in every row
 const PIN = [[-30, 22], [30, 65], [-28, 108]], HOLD = 22; // where K4 holds it in the end, in LEDs to the right of the middle and down from the top, and how far up and down from there that is felt
 const NIGHT = 0x080a24;
 const INK = [[NIGHT, 0x083664, 0x0e96a0, 0x82e6be, 0xf5ffe1], [NIGHT, 0x5c0c48, 0xe02c46, 0xff9654, 0xfff0cd]]; // where it went to the left, and where it went to the right
@@ -57,7 +58,7 @@ export function setup(params) {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     two: new Int32Array(257), ink: [new Uint32Array(BINS), new Uint32Array(BINS)], phi: new Int16Array(H * MODES), pin: new Int32Array(H), free: new Int32Array(H), seen: [-1, -1, -1],
     at: new Uint32Array(MODES), far: new Int32Array(MODES), x: new Int32Array(MODES), go: new Int32Array(MODES), push: new Int32Array(MODES), pull: 0,
-    raw: new Int16Array(PAST * MODES), bent: new Int16Array(PAST * MODES), step: new Int16Array(PAST), held: 0, head: 0, late: 0, beat: 0, next: 90, calm: CALM,
+    raw: new Int16Array(PAST * MODES), bent: new Int16Array(PAST * MODES), lit: new Int16Array(PAST), held: 0, head: 0, late: 0, beat: 0, next: 90, calm: CALM,
   };
   for (let i = 0, e = 16777216; i <= 256; i++) s.two[i] = e >> 9, e = floor(e * 16822703 / 16777216); // 2 to the i 256ths
   for (let i = 0; i < BINS; i++) { // the colour of light so old
@@ -97,7 +98,9 @@ function bend(s, i) { // what K1 makes of one moment of the string
   for (let m = 0; m < MODES; m++) s.bent[i * MODES + m] = (s.raw[i * MODES + m] * (BENT[m][0] + ((BENT[m][1] * k1 + BENT[m][2] * sq) >> 12))) >> 12;
 }
 function rows(s) { // where along the string each row of the panel looks, what it sways about there, and how freely, 4096 to all of it. The knobs work on all of the past at once, so nothing has to wait for the string
-  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(s.k[0] >> 4), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4, flat = quick(k3), firm = [k4, quick(quick(k4)), k4].map((k) => (k * 31) >> 5), far = (k) => (k * (1434 + ((k * 2662) >> 12))) >> 12, drawn = [far(k4), k4, far(k4)]; // it straightens in the first clicks. The pin in the middle takes hold first, and the other two go on to the end
+  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(s.k[0] >> 4), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4; // most in the first clicks
+  const flat = quick(k3), lean = (k3 * (4096 + ((k3 * ((k3 * 4096) >> 12)) >> 12))) >> 12, far = (k4 * (1434 + ((k4 * 2662) >> 12))) >> 12; // the lengths straighten and part first, and lean over by about as much with every click, all the way up
+  const firm = [k4, quick(quick(k4)), k4].map((k) => (k * 29) >> 5), drawn = [far, quick(k4), far]; // the pin in the middle takes hold first, and the other two go on to the end
   for (let y = 0, c = 0; y < H; y++) {
     if (y >= CUTS[c + 1]) c++;
     const at = y * 256 + 128, mid = (CUTS[c] + CUTS[c + 1]) * 128, to = at + (((mid - at) * flat) >> 12);
@@ -105,7 +108,7 @@ function rows(s) { // where along the string each row of the panel looks, what i
     PIN.forEach(([x, d], i) => { const h = 4096 - div(abs(to - d * 256) * 16, HOLD); if (h > 0) held = (h * firm[i]) >> 12, by = x * drawn[i]; });
     const rest = (((cosine(REST[0] * to) * REST[1]) >> 8) * k1) >> 12;
     s.free[y] = 4096 - held;
-    s.pin[y] = (((by >> 6) * held + rest * s.free[y]) >> 12) + (((SLIDE[c] * 64 + (((at - mid) * LEAN[c]) >> 8)) * k3) >> 12);
+    s.pin[y] = (((by >> 6) * held + rest * s.free[y]) >> 12) + ((SLIDE[c] * flat) >> 6) + (((((at - mid) * LEAN[c]) >> 8) * lean) >> 12);
     for (let m = 0; m < MODES; m++) s.phi[y * MODES + m] = cosine(m * to) >> 2;
   }
 }
@@ -116,8 +119,8 @@ function shutter(s) { // in every round it takes so long to open, and from then 
 function tick(s) { // the moment that is written down is the next one, and the picture is on its way there
   if (--s.next <= 0) { const at = ENDS[0] + deal(s, ENDS[1]), side = deal(s, 2) ? 1 : -1; pluck(s, at, side * (STRONG[0] + deal(s, STRONG[1]))), s.next = WAIT[0] + deal(s, WAIT[1]); }
   s.head = (s.head + 1) & (PAST - 1), s.calm = min(CALM, s.calm + 1);
-  const i = (s.head + 1) & (PAST - 1), [rise, open] = shutter(s), apart = s.beat >= rise && s.beat + HELD * AJAR[1] < open, step = !s.held ? 64 : s.held === HELD && !apart ? (AJAR[0] - s.beat + PER) % PER : AJAR[1]; // how far the shutter goes round. If it is open already it has nowhere to jump
-  s.step[i] = step, s.beat = (s.beat + step) % PER;
+  const i = (s.head + 1) & (PAST - 1);
+  s.lit[i] = min(256, s.held * 64, (HELD + 1 - s.held) * 128), s.beat = (s.beat + 64) % PER; // it comes on in two ticks and goes in four
   if (s.held) s.held--;
   for (let m = 0; m < MODES; m++) {
     s.at[m] = (s.at[m] + SWAY[m]) >>> 0;
@@ -158,12 +161,12 @@ export function update(dt, input, params) {
   if (bent) for (let i = 0; i < PAST; i++) bend(s, i);
 }
 
-function moments(s) { // the ones to look at: the last quarter of a second moment by moment, and then every second one, and after a second and a half every fourth. A tap is followed closely all along, since the shutter jumps. For each, which it is, how long ago it was, 2048 to a second, and where in its round the shutter was
-  const { head, step } = s, list = [], at = (a) => (head - a) & (PAST - 1);
-  for (let a = 0, round = s.beat + PER * 256 - step[at(-1)]; a < PAST - 2;) {
-    list.push([at(a), s.late * 2 + a * 64, round]);
+function moments(s) { // the ones to look at: the last quarter of a second moment by moment, and then every second one, and after a second and a half every fourth, and all there are where a tap was lit. For each, which it is, how long ago it was, 2048 to a second, and how much light the tap gave
+  const list = [], at = (a) => (s.head - a) & (PAST - 1);
+  for (let a = 0; a < PAST - 2;) {
+    list.push([at(a), s.late * 2 + a * 64, s.lit[at(a)]]);
     const every = a < 8 ? 1 : a < 48 ? 2 : 4;
-    do round -= step[at(a)], a++; while (at(a) & (every - 1) && step[at(a)] === 64 && step[at(a - 1)] === 64);
+    do a++; while (at(a) & (every - 1) && !s.lit[at(a)] && !s.lit[at(a - 1)]);
   }
   return list;
 }
@@ -176,19 +179,19 @@ export function draw(display, params) {
   const s = params.st, { ink } = s, col = new Uint32Array(W), light = new Int32Array(PER * 2), list = moments(s);
   const [rise, open] = shutter(s), all = open - (rise >> 1);
   for (let q = 0; q < PER; q++) light[q] = q < rise ? div(q * q, rise * 2) : q < open ? q - (rise >> 1) : all, light[q + PER] = light[q] + all; // how much light has come through the shutter until then
-  const first = list[0][2] + ((s.step[(s.head + 1) & (PAST - 1)] * s.late) >> 5), q = (first - 8) % PER, edge = mix(NIGHT, ink[0][0], min(256, (light[q + 16] - light[q]) * 16)); // where in its round the shutter is now, and what it leaves of the string itself
+  const glow = s.lit[(s.head + 1) & (PAST - 1)], shine = s.lit[s.head] + (((glow - s.lit[s.head]) * s.late) >> 5); // how much light a tap gives now
   for (let y = 0; y < H; y++) {
-    const now = W * 32 + here(s, y), own = now >> 6, part = now & 63;
-    let lo = now, hi = now, px = now, old = 0, was = first; // it has covered all from lo to hi
-    if (own >= 0 && own < W) col[own] = edge;
+    const now = W * 32 + here(s, y), own = now >> 6, part = now & 63, first = s.beat + s.late * 2 + PER * 32 - y * ROLL, q = (first - 8) % PER; // where in its round the shutter is now
+    let lo = now, hi = now, px = now, old = 0, was = shine; // it has covered all from lo to hi
+    if (own >= 0 && own < W) col[own] = mix(NIGHT, ink[0][0], min(256, max(shine, (light[q + 16] - light[q]) * 16)));
     const sweep = (from, end, x, age, then) => { // the LEDs it went over from one moment to the next, from px to x and back in time
-      const way = abs(px - x), per = div((age - old) * 256, way), round = div((was - then) * 256, way), wide = clip(round >> 2, 16, PER), one = div(65536, wide), full = ink[x < px ? 1 : 0];
+      const way = abs(px - x), per = div((age - old) * 256, way), more = div((then - was) * 256, way), wide = clip(per >> 2, 16, PER), one = div(65536, wide), full = ink[x < px ? 1 : 0];
       for (let c = from; c < end; c++) {
         const u = abs(px - c * 64 - 32), a = old * 256 + u * per; // 256 to a 2048th of a second
         col[c] = full[a >> 13];
         if (open === PER) continue; // the shutter goes by when the light fell, so the gaps stay where they are. While the string crosses an LED it may open and close. From six seconds on they fill up again, since where the string never was there is no line to cut along
-        const q = (((was - (wide >> 1)) * 256 - u * round) >> 8) % PER;
-        col[c] = mix(NIGHT, col[c], min(256, max((a >> 12) - 768, ((light[q + wide] - light[q]) * one) >> 8)));
+        const q = (((first - (wide >> 1)) * 256 - a) >> 8) % PER;
+        col[c] = mix(NIGHT, col[c], min(256, max((a >> 12) - 768, was + ((u * more) >> 8), ((light[q + wide] - light[q]) * one) >> 8)));
       }
     };
     for (const [i, age, then] of list) {
