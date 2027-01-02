@@ -162,6 +162,7 @@ void update(float dt, const InputFrame& input) {
     next_ = next_ > 0 ? most(next_, AGAIN) : WAIT[0] + ((deal(n_ ^ 1431655765u) * WAIT[1]) >> 16);
   }
 
+  const int32_t apart = k2 + ((most(0, 32768 - k2) * 3) >> 4);  // K2 all the way down still leaves them a little apart. Edges that lie quite side by side would all cross the empty half at once when K3 bends them
   const int32_t sides = k2 < 32768 ? SIDES[0] + ((k2 * SIDES[1]) >> 15) : SIDES[0] + SIDES[1] - (((k2 - 32768) * SIDES[2]) >> 15);  // how many slabs on, one stands on the same side again
   const int32_t w = k1 < 32768 ? (((k1 >> 1) * ((k1 + 65536) >> 1) >> 14) * 2) / 3 : k1 - (((k1 - 32768) * 7) >> 4);  // a wall far down looks no longer for being thicker, so it grows faster and faster up to the middle. After that there is less and less left to fill
   const int32_t gone = (GAP * (at_ >> 2)) >> 14, thick = WALL + (((((STEP * sides) >> 14) * (w >> 2)) >> 14) * two(-((k4 * 5) >> 2)) >> 14);
@@ -175,13 +176,13 @@ void update(float dt, const InputFrame& input) {
     const int32_t first = (j - (int32_t)l - BACK + 1) * GAP - gone, open = l ? least(k4 >> 4, DEEP[2] - (first >> 4)) : 0;  // which of the three it is, where the first of them is, and how far it has come away from that, 4096 to all the way
     const int32_t z = first + (((int32_t)l * GAP * open) >> 12), under = z + thick, left = deep - (z >> 4);
     if (under < NEAR * 2 || left <= 0 || (l && open <= 0)) continue;
-    const int32_t crook = own(m, n, 0, open), a = turn + FACE + (((k2 >> 1) * (((int32_t)(m * ROUND) >> 16) + (((int32_t)l * NEXT * open) >> 12))) >> 14) + (((crook - 32768) * LOOSE) >> 16);
+    const int32_t crook = own(m, n, 0, open), a = turn + FACE + (((apart >> 1) * (((int32_t)(m * ROUND) >> 16) + (((int32_t)l * NEXT * open) >> 12))) >> 14) + (((crook - 32768) * LOOSE) >> 16);
     const int32_t nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(m, n, 1, open)) >> 16)) * (16384 - ((PULL * (k3 >> 2)) >> 14))) >> 14, out = r - ((nx * ca + ny * cb) >> 14);
     const Edge e0 = edge(most(z, NEAR), out, r, arc), e1 = edge(under, out, r, arc);
     const int32_t d1 = least(e1.d, e0.d - 16384), w1 = e0.w - (int32_t)(((int64_t)(e0.w - e1.w) * (65536 - k3)) >> 16);  // no wall is thinner than an LED
     const int64_t steep = (int64_t)(e0.w - w1) * 16384 / (e0.d - d1);
     const int32_t lit = (((nx * lx + ny * ly) >> 14) + 16384) >> 7, zm = (most(0, z) >> 4) + least(2048, (thick * 26) >> 10);  // 256 to turned to the light. 4096 to one deep
-    const int32_t bare = clip((sun - clip(16384 - zm, 0, 12288)) * 4, 0, 16384);
+    const int32_t bare = clip((sun - clip(20480 - zm, 0, 12288)) * 4, 0, 16384);
     int32_t hot = 0, above = 0;
     for (int32_t i = 0; i < lamps_; i++) {  // it shines farther back than ahead
       const Lamp& q = lamp_[i];

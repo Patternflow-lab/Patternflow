@@ -26,9 +26,9 @@
 // @knobs Wall=-1..1, Turn=0..4, Round=0..1, Split=0.06..1
 // Buttons: K1 tap drops a light. In the frame it is pressed the nearest slab begins to burn, and the fire goes down from slab to slab. Another one can follow after 0.6 seconds, and a tap that comes sooner waits until then
 //
-// Knob 1: Wall. How thick the slabs are. Down here they are sheets, and the shaft is a drawing in thin bright lines on black. It opens halfway up. On the way to the top the cut sides grow down to the next slab and the one after it until there is no black left, and then light falls on the top sides too
-// Knob 2: Turn. How far each slab is turned on from the one above it. Down here not at all. They all stand on one side, the other half of the panel is empty, and you hang in front of a cliff. It opens halfway up, where four of them go round the shaft a little more than once. On the way to the top each one comes to lie across from the last, and they cross in long wedges
-// Knob 3: Round. How much of its edge a slab bends round the shaft. Down here the edges are straight. On the way up they bow out, three of them make an eye, and up here they are rings that do not share a middle, one inside the other
+// Knob 1: Wall. How thick the slabs are. Down here they are sheets, and the shaft is a drawing in thin bright lines on black. It opens halfway up. On the way to the top the cut sides grow down to the next slab and the one after it until there is no black left. Past the middle the top sides come up too, one slab after another from the bottom, and the nearest is the last
+// Knob 2: Turn. How far each slab is turned on from the one above it. Down here hardly at all. They all stand on one side, the other half of the panel is empty, and you hang in front of a cliff. It opens halfway up, where four of them go round the shaft a little more than once. On the way to the top each one comes to lie across from the last, and they cross in long wedges
+// Knob 3: Round. How much of its edge a slab bends round the shaft. Down here the edges are straight. On the way up they bow and close in on it, three of them make an eye, and up here they are rings that do not share a middle, one inside the other
 // Knob 4: Split. How far a slab comes apart. Down here it is whole. On the way up three thin ones slide out of each and open like a hand of cards, and up here they stand at even angles all the way round and the shaft is a nest of thin rays
 
 const W = 64, H = 128, TILE = [32, 16, 8, 4, 2];
@@ -104,6 +104,7 @@ export function update(dt, input, params) {
   }
 
   const sides = k2 < 32768 ? SIDES[0] + ((k2 * SIDES[1]) >> 15) : SIDES[0] + SIDES[1] - (((k2 - 32768) * SIDES[2]) >> 15); // how many slabs on, one stands on the same side again
+  const apart = k2 + ((max(0, 32768 - k2) * 3) >> 4); // K2 all the way down still leaves them a little apart. Edges that lie quite side by side would all cross the empty half at once when K3 bends them
   const w = k1 < 32768 ? div(((k1 >> 1) * ((k1 + 65536) >> 1) >> 14) * 2, 3) : k1 - (((k1 - 32768) * 7) >> 4); // a wall far down looks no longer for being thicker, so it grows faster and faster up to the middle. After that there is less and less left to fill
   const gone = (GAP * (s.at >> 2)) >> 14, thick = WALL + (((((STEP * sides) >> 14) * (w >> 2)) >> 14) * two(s, -((k4 * 5) >> 2)) >> 14);
   const deep = DEEP[0] - ((DEEP[1] * (k4 >> 2)) >> 14), arc = (ARC * (k3 >> 2)) >> 14;
@@ -116,7 +117,7 @@ export function update(dt, input, params) {
     const z = first + ((l * GAP * open) >> 12), under = z + thick, left = deep - (z >> 4);
     if (under < NEAR * 2 || left <= 0 || (l && open <= 0)) continue;
     const own = (i) => (deal(s.seed, imul(m, 2) + i) * (4096 - open) + deal(s.seed, imul(n, 2) + i) * open) >> 12;
-    const a = (s.sway[4] >>> 16) + FACE + (((k2 >> 1) * ((imul(m, ROUND) >> 16) + ((l * NEXT * open) >> 12))) >> 14) + (((own(0) - 32768) * LOOSE) >> 16), nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(1)) >> 16)) * (16384 - ((PULL * (k3 >> 2)) >> 14))) >> 14;
+    const a = (s.sway[4] >>> 16) + FACE + (((apart >> 1) * ((imul(m, ROUND) >> 16) + ((l * NEXT * open) >> 12))) >> 14) + (((own(0) - 32768) * LOOSE) >> 16), nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(1)) >> 16)) * (16384 - ((PULL * (k3 >> 2)) >> 14))) >> 14;
     const edge = (q) => { // how far from the middle it ends at that depth, 16384 to an LED, and the depth itself, 65536 to one over it
       const i = floor(4294967296 / q);
       return [floor((r - ((nx * ca + ny * cb) >> 14)) * i * LENS / 16384), i, div(floor(arc * q / 32768) * 16, LENS * r >> 6)];
@@ -124,7 +125,7 @@ export function update(dt, input, params) {
     const [d0, w0, a0] = edge(max(z, NEAR)), [d, v, a1] = edge(under), d1 = min(d, d0 - 16384), w1 = w0 - floor((w0 - v) * (65536 - k3) / 65536); // no wall is thinner than an LED
     const slope = min(4000, div((w0 - w1) * 16384, d0 - d1));
     const lit = ((((nx * lx + ny * ly) >> 14) + 16384) >> 7), zm = (max(0, z) >> 4) + min(2048, (thick * 26) >> 10); // 256 to turned to the light. 4096 to one deep
-    const bare = clip((sun - clip(16384 - zm, 0, 12288)) * 4, 0, 16384);
+    const bare = clip((sun - clip(20480 - zm, 0, 12288)) * 4, 0, 16384);
     let hot = 0, above = 0;
     for (const q of s.lamp) { // it shines farther back than ahead
       const a = (zm - (q.z >> 8)) >> 2, x = (a * a) >> 8, g = max(0, 4096 - (a < 0 ? x >> 2 : (x * 3) >> 2)), on = (q.on * min(256, (LAST - q.z) >> 14)) >> 8;
