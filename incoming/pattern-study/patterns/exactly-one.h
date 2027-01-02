@@ -11,7 +11,15 @@
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
 //
-// Cost. TBD
+// Cost. A spot on the grid keeps its age and nothing else, and a round asks
+// only the ends that are growing. A stick is one line, drawn as a byte of
+// heat to an LED. Where two meet the hotter one stays, and the colours are
+// looked up once at the end. What runs on past the neighbour is left out
+// where the next stick in line is hotter, for it would lie under it. The
+// glass wants the hottest of 25 LEDs, so it takes five along each row first
+// and then five rows. K1 two thirds of the way up from its middle with K2
+// and K4 at the top is the most there is to draw. No floats in the drawing.
+// 27.9 KB of statics, no PFMem.
 //
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. From there they run on past their neighbours, and the longer they get the fewer are left of them. Every other line goes out, and then every other one of the rest. Up here a few long threads cross one another in wide open squares
