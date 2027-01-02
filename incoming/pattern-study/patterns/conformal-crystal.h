@@ -40,7 +40,7 @@ constexpr int32_t W = FRAME_W, H = FRAME_H;
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}; constexpr float SPAN[4] = {32768.0f, 16384.0f, 65536.0f, 69719.0f};
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
-// How much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it, 16384 to one: from so much, so much more, and less again by so much of its square.
+// How much closer the points stand from one LED to the next, 2^24 to all of it, and what K1 makes of it, 16384 to one. It starts at so much. K1 adds so much to that and its square takes so much back.
 constexpr int32_t PULL = 452985, STEEP[3] = {3277, 42598, 32768};
 // It pulls that much harder across the panel, which is half as broad as it is high, that much harder and softer as the tray breathes, and that much harder at the end of K3, 16384 to one. And never more than this.
 constexpr int32_t ASIDE = 11469, BREATH = 1966, HEAVY = 2458, ACROSS = 2013000, MOST = 1510000;
