@@ -26,7 +26,7 @@
 // @knobs Again=-1..1, Weight=1..4, Pair=-1..1, Turn=-1..1
 // Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
 //
-// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, and the longer they get the fewer there are. At the top there are sixty-four sheets and a few long strokes that go from the one eye to the other without a break.
+// Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points, a great many of them. On the way up each point grows a tail at both ends until the tails run past each other, and the longer they get the fewer there are. At the top there are seventy-two sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads in a deep colour, and where the points no longer touch they hang on them like beads. On the way up the beads run together and the strokes heat to ivory from the eye outwards, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
 // Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
 // Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling. Near the bottom it all swells, and the strokes run straight out of the one eye and into the other. At the very bottom they already bend a little the other way. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
@@ -39,7 +39,7 @@ const mul = (a, b, n) => floor((a * b) / n); // what a 64 bit product holds, shi
 const LOW = [-1, 1, -1, -1], HIGH = [1, 4, 1, 1];
 const WIDE = 32256, TALL = 48640; // the sheet, 256 to an LED. It is twice as wide as the panel and half as high again
 const Q = 16777216; // one, where it has to be fine
-const LAID = [3072, 3904, 1216]; // how many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends
+const LAID = [3072, 4480, 1792]; // how many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends
 const STEP = 1074000, AIM = [9466, -11469, 6918]; // how far a sheet is moved against the one below it as they hang at rest, and how much of that is turning and not swelling, 65536 to a full turn, in the middle of K4 and by how much less and more at its ends
 const EYE = [2100, 1500, 4200, 1800], LIES = [7000, -8500, -2200]; // how far the eye swings, 256 to an LED: across, twice, and up and down, twice. And how far below the middle it lies in the middle of K3, and by how much more at either end
 const AWAY = [12800, 15200, 9800, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more at its top, how soon it comes in from nowhere at its bottom, 16384 to all at once, and how far it swings round the first, 65536 to a full turn
@@ -221,8 +221,8 @@ export function draw(display, params) {
   const fat = s.fat = ((k2 * 82) >> 8) - 38, fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
   s.cool = 48 + clip(((512 - k2) * 90) >> 8, 0, 90); // the finer, the deeper the colour a stroke has from the start
   s.slim = SMALL * 16 + ((clip(BARE - (abs(s.turn) >> 4), 0, BARE) * PEARL) >> 16); // as they come to lie true the points swell a little, or there would be too little light left
-  const few = min(div(786432, half), 384);
-  s.share = (few * (few + 256)) >> 9, s.most = (DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * max(few, 256) >> 8; // the longer they are the fewer there is room for
+  const few = min(div(786432, half), 640);
+  s.share = (few * (few + 256)) >> 9, s.most = (DUST[0] + ((k2 * k2 * DUST[1]) >> 16)) * max(few, 128) >> 8; // the longer they are the fewer there is room for
   const near = 16384 + min(k3, 0), calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + (((k3 < 0 ? 16384 - ((near * (16384 - AWAY[2]) + ((near * near) >> 14) * AWAY[2]) >> 14) : k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
   const lean = (16384 + ((wave(s, 4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((max(k3, 0) * AWAY[1]) >> 14);
   const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
