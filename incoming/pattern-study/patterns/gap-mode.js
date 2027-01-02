@@ -27,7 +27,7 @@
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
 // Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up each slab lights up along its middle and the light spreads to its faces with every click, while the gaps grow dim. Up here the gaps are black and every slab glows, and the harder it is pressed the brighter it is
-// Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first clicks cut each of them in two from end to end, and the cut lights up as it opens. On the way up the halves move apart, turn away from each other and get shorter. Up here there are twice as many and the gaps are short strokes all over
+// Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first clicks cut each of them in two from end to end, and the cut lights up as it opens. On the way up the halves get shorter and thinner, move apart and turn away from each other. Up here there are twice as many and the gaps are short strokes all over
 
 const W = 64, H = 128, N = 10; // how many bodies there are. K4 makes two of each
 const TX = 72 * 65536, TY = 136 * 65536; // the room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel
@@ -40,6 +40,7 @@ const RIDGE = 640; // how wide the ridge is between two sides of a body, 256 to 
 const ROUND = 640; // the light takes every corner for at least this round, 256 to an LED, or its colour would jump where one goes by
 const RUN = 30, LAST = 1000, FULL = 1000, SHOVE = 180000, UP = 280; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
 const FAST = 110000; // the fastest a body goes, 7 LEDs a second, and its ends hardly turn faster
+const EASE = 12; // slabs that are pressed together tremble, so they are drawn where they come to rest, a twelfth of a second behind
 const GLIDE = 110; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const GAP = 384; // how wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark
 const SEAM = 96; // how much farther apart than their faces they are held, 256 to an LED, so a gap that is pressed shut goes dim before it goes out
@@ -87,9 +88,12 @@ export function setup(params) {
       x: x % TX, y: y % TY, vx: 0, vy: 0, a: deal(s, 65536) * 65536, w: 0, // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
       size: wide ? 3800 + deal(s, 900) : 2500 + deal(s, 2000), long: 24000 + deal(s, wide ? 14000 : 28000), // how big it is, 256 to an LED, and how long it is beside the others
       tilt: 600 + deal(s, 8000), slide: deal(s, 2) ? 900 + deal(s, 2600) : -900 - deal(s, 2600), // how the two halves of it turn from each other when K4 splits it, 65536 to a turn, and how far they slide, 4096 to their length
-      full: 20000 + deal(s, 45536), sink: 0, held: 0, // how far it has filled, whether it is giving way, and how hard it is pressed
+      full: 20000 + deal(s, 45536), sink: 0, held: 0, warm: 0, // how far it has filled, whether it is giving way, how hard it is pressed, and how bright that makes it with K3 up
+      sx: 0, sy: 0, sa: 0, // where it is drawn and how it is turned there
       P: 0, Q: 0, T: 0, m: 0, turn: 0, most: 0,
     });
+    const b = s.b[i];
+    b.sx = b.x, b.sy = b.y, b.sa = b.a;
     for (let j = 0; j < 2; j++) s.p.push({ x: 0, y: 0, a: 0, c: 0, n: 0, A: 0, B: 0, R: 0, ox: 0, oy: 0, ex: 0, ey: 0, fx: 0, fy: 0, tq: 0, push: 0 });
   }
   for (let i = 0; i <= 512; i++) { const v = root(i * 37 * 16384); s.bright[i] = min(1120, (v * root(root(v * 16384) * 16384)) >> 18); }
@@ -105,7 +109,7 @@ export function setup(params) {
   for (let i = 0; i < 260; i++) step(s, 16), shape(s); // the first four seconds, before anyone looks
 }
 
-function shape(s) { // what K1, K2 and K4 make of each body
+function shape(s, seen) { // what K1, K2 and K4 make of each body
   const [k1, k2, , k4] = s.k;
   const less = (max(0, 21845 - k1) * 3) >> 1, past = (max(0, k1 - 21845) * 3) >> 2, firm = past + ((past * (32768 - past)) >> 17); // the clicks round where it opens do the most
   const room = 65536 + ((firm * 30000 - (less * 20000 + ((less * less) >> 15) * 24000)) >> 15);
@@ -135,15 +139,15 @@ function shape(s) { // what K1, K2 and K4 make of each body
     b.m = max(150, ((A2 * B2) >> 13) * s.two), b.turn = max(8, div(b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20), 1333)), b.most = div(1200000000, A2 + abs(b.P) + 500); // how heavy it is, how hard to turn, and how fast it turns at most
     for (let j = 0; j < 2; j++) { const p = s.p[i * 2 + j]; p.A = A2, p.B = B2, p.R = R2; }
   }
-  place(s);
+  place(s, seen);
 }
-function place(s) { // where the halves are
+function place(s, seen) { // where the halves are, for the pressing or for the eye
   for (let i = 0; i < N; i++) {
-    const b = s.b[i], c = sine((b.a >>> 16) + 16384), n = sine(b.a >>> 16);
+    const b = s.b[i], bx = seen ? b.sx : b.x, by = seen ? b.sy : b.y, ba = seen ? b.sa : b.a, c = sine((ba >>> 16) + 16384), n = sine(ba >>> 16);
     for (let j = 0; j < s.two; j++) {
       const p = s.p[i * 2 + j], g = j ? -1 : 1;
       p.ox = g * ((b.P * c - b.Q * n) >> 14), p.oy = g * ((b.P * n + b.Q * c) >> 14);
-      p.x = b.x + p.ox * 256, p.y = b.y + p.oy * 256, p.a = (b.a + g * b.T * 65536) >>> 0;
+      p.x = bx + p.ox * 256, p.y = by + p.oy * 256, p.a = (ba + g * b.T * 65536) >>> 0;
       if (p.x < 0) p.x += TX; else if (p.x >= TX) p.x -= TX;
       if (p.y < 0) p.y += TY; else if (p.y >= TY) p.y -= TY;
       p.c = sine((p.a >>> 16) + 16384), p.n = sine(p.a >>> 16);
@@ -232,6 +236,10 @@ function step(s, t) {
     b.x += (b.vx * t) >> 8, b.y += (b.vy * t) >> 8, b.a = (b.a + b.w * t) >>> 0;
     if (b.x < 0) b.x += TX; else if (b.x >= TX) b.x -= TX;
     if (b.y < 0) b.y += TY; else if (b.y >= TY) b.y -= TY;
+    b.sx += (wrap(b.x - b.sx, TX) * t * EASE) >> 10, b.sy += (wrap(b.y - b.sy, TY) * t * EASE) >> 10, b.sa = (b.sa + ((((b.a - b.sa) >> 8) * t * EASE) >> 2)) >>> 0;
+    if (b.sx < 0) b.sx += TX; else if (b.sx >= TX) b.sx -= TX;
+    if (b.sy < 0) b.sy += TY; else if (b.sy >= TY) b.sy -= TY;
+    b.warm += ((b.held - b.warm) * t) >> 8;
     b.held += ((push - b.held) * t) >> 8; // it fills until it is pressed too hard, gives way, and fills again
     if (b.sink) { b.sink = min(400, b.sink + t), b.full -= min(b.sink >> 3, 6 + (b.full >> 10)) * t; if (b.full < 3000) b.full = 3000, b.sink = 0; }
     else if (b.full += 5 * t, b.held > s.hold || b.full > 75000) b.sink = 1;
@@ -257,15 +265,15 @@ export function update(dt, input, params) {
   }
   shape(s);
   for (; t > 0; t -= 18) step(s, min(t, 18)); // in short steps, or long bars that are pressed together tremble
-  shape(s);
+  shape(s, 1);
 }
 
 export function draw(display, params) { // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
-  const out = (65536 - k3) >> 8, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
+  const out = (65536 - k3) >> 8, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = (((65536 - k3) * 7) >> 3) - (imul(k3 >> 4, (65536 - k3) >> 4) >> 9), lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
   for (const o of s.waves) o.now = (div(o.loud * min(UP, o.age) * (300 - ((s.k[3] * 2) >> 10)), UP << 8) * min(256, max(0, LAST - o.age))) >> 8; // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
   const keep = imul(inn, 65536 - ((k3 * 96) >> 8)) >> 16, own = s.p.map((b, k) => { // and from there on every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
-    const c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), held = s.b[k >> 1].held, f = imul(160 + div(min(s.hold, held) * 420, s.hold), k3 >> 4) >> 12;
+    const c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), warm = s.b[k >> 1].warm, f = imul(190 + (imul(div(min(s.hold, warm) * 560, s.hold), k3 >> 4) >> 12), k3 >> 4) >> 12;
     return [(f * half[p]) >> 8, (f * half[256 - p]) >> 8, div(614400, max(1, b.B))];
   });
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner

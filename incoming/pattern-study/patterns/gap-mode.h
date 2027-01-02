@@ -16,10 +16,11 @@
 // as its light gets along the row, and all of it is sums of whole numbers, with
 // a root and one over it from two tables. The slabs themselves are cut sharp at
 // every LED. Along a row it is worked out where the inside of one begins and
-// ends, so that with K3 down only the LEDs on its edge are looked at. What moves them is
-// two steps to a frame, and two slabs touch at three or five places along the
-// sides that look at each other. No floats in the drawing. 26.1 KB of statics,
-// no PFMem.
+// ends, so that only the LEDs on its edge are looked at. With K3 up those inside
+// are lit too, and for each of them that is two products and no root. What
+// moves them is two steps to a frame, and two slabs touch at three or five
+// places along the sides that look at each other. No floats in the drawing.
+// 26.1 KB of statics, no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -53,6 +54,8 @@ constexpr int32_t ROUND = 640;
 constexpr int32_t RUN = 30, LAST = 1000, FULL = 1000, SHOVE = 180000, UP = 280, WAVES = 4;
 // The fastest a body goes, 7 LEDs a second, and its ends hardly turn faster.
 constexpr int32_t FAST = 110000;
+// Slabs that are pressed together tremble, so they are drawn where they come to rest, a twelfth of a second behind.
+constexpr int32_t EASE = 12;
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 110;
 // How wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark.
@@ -75,7 +78,8 @@ float pressK = 0.0f, slabK = 2.0f, clearK = 0.0f, splitK = 0.06f;  // where the 
 struct Body {
   int32_t x, y, vx, vy; uint32_t a; int32_t w;  // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
   int32_t size, long_;  // how big it is, 256 to an LED, and how long it is beside the others
-  int32_t full, sink, held;  // how far it has filled, whether it is giving way, and how hard it is pressed
+  int32_t full, sink, held, warm;  // how far it has filled, whether it is giving way, how hard it is pressed, and how bright that makes it with K3 up
+  int32_t sx, sy; uint32_t sa;  // where it is drawn and how it is turned there
   int32_t tilt, slide;  // how the two halves of it turn from each other when K4 splits it, 65536 to a turn, and how far they slide, 4096 to their length
   int32_t P, Q, T, m, turn, top;  // how far along the halves are and how far across, how they are turned, how heavy it is, how hard to turn and how fast it turns at most
 };
@@ -132,22 +136,24 @@ static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
   return (int32_t)((((h >> 8) & 65535u) * (uint64_t)n) >> 16);
 }
 
-static void place() {  // where the halves are
+static void place(bool seen = false) {  // where the halves are, for the pressing or for the eye
   for (int32_t i = 0; i < N; i++) {
     const Body& b = b_[i];
-    const int32_t c = sine((b.a >> 16) + 16384u), n = sine(b.a >> 16);
+    const int32_t bx = seen ? b.sx : b.x, by = seen ? b.sy : b.y;
+    const uint32_t ba = seen ? b.sa : b.a;
+    const int32_t c = sine((ba >> 16) + 16384u), n = sine(ba >> 16);
     for (int32_t j = 0; j < two_; j++) {
       Part& p = p_[i * 2 + j];
       const int32_t g = j ? -1 : 1;
       p.ox = g * ((b.P * c - b.Q * n) >> 14), p.oy = g * ((b.P * n + b.Q * c) >> 14);
-      p.x = b.x + p.ox * 256, p.y = b.y + p.oy * 256, p.a = b.a + (uint32_t)(g * b.T * 65536);
+      p.x = bx + p.ox * 256, p.y = by + p.oy * 256, p.a = ba + (uint32_t)(g * b.T * 65536);
       if (p.x < 0) p.x += TX; else if (p.x >= TX) p.x -= TX;
       if (p.y < 0) p.y += TY; else if (p.y >= TY) p.y -= TY;
       p.c = sine((p.a >> 16) + 16384u), p.n = sine(p.a >> 16);
     }
   }
 }
-static void shape() {  // what K1, K2 and K4 make of each body
+static void shape(bool seen = false) {  // what K1, K2 and K4 make of each body
   const int32_t k1 = k_[0], k2 = k_[1], k4 = k_[3];
   const int32_t less = (most(0, 21845 - k1) * 3) >> 1, past = (most(0, k1 - 21845) * 3) >> 2, firm = past + ((past * (32768 - past)) >> 17);  // the clicks round where it opens do the most
   const int32_t room = 65536 + ((firm * 30000 - (less * 20000 + ((less * less) >> 15) * 24000)) >> 15);
@@ -178,7 +184,7 @@ static void shape() {  // what K1, K2 and K4 make of each body
     b.m = most(150, ((A2 * B2) >> 13) * two_), b.turn = most(8, b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20) / 1333), b.top = 1200000000 / (A2 + mag(b.P) + 500);
     for (int32_t j = 0; j < 2; j++) { Part& p = p_[i * 2 + j]; p.A = A2, p.B = B2, p.R = R2; }
   }
-  place();
+  place(seen);
 }
 
 struct Face { int32_t x, y, e; };  // which way the face looks that a look found, 16384 to one, and how far into a ridge it is
@@ -290,6 +296,10 @@ static void step(int32_t t) {
     b.x += (b.vx * t) >> 8, b.y += (b.vy * t) >> 8, b.a += (uint32_t)b.w * (uint32_t)t;
     if (b.x < 0) b.x += TX; else if (b.x >= TX) b.x -= TX;
     if (b.y < 0) b.y += TY; else if (b.y >= TY) b.y -= TY;
+    b.sx += (wrap(b.x - b.sx, TX) * t * EASE) >> 10, b.sy += (wrap(b.y - b.sy, TY) * t * EASE) >> 10, b.sa += (uint32_t)((((int32_t)(b.a - b.sa) >> 8) * t * EASE) >> 2);
+    if (b.sx < 0) b.sx += TX; else if (b.sx >= TX) b.sx -= TX;
+    if (b.sy < 0) b.sy += TY; else if (b.sy >= TY) b.sy -= TY;
+    b.warm += ((b.held - b.warm) * t) >> 8;
     b.held += ((push - b.held) * t) >> 8;  // it fills until it is pressed too hard, gives way, and fills again
     if (b.sink) { b.sink = least(400, b.sink + t), b.full -= least(b.sink >> 3, 6 + (b.full >> 10)) * t; if (b.full < 3000) b.full = 3000, b.sink = 0; }
     else { b.full += 5 * t; if (b.held > hold_ || b.full > 75000) b.sink = 1; }
@@ -319,7 +329,8 @@ void setup() {
     b.long_ = 24000 + deal(wide ? 14000 : 28000);
     b.tilt = 600 + deal(8000);
     b.slide = deal(2) ? 900 + deal(2600) : -900 - deal(2600);
-    b.full = 20000 + deal(45536), b.sink = b.held = 0;
+    b.full = 20000 + deal(45536), b.sink = b.held = b.warm = 0;
+    b.sx = b.x, b.sy = b.y, b.sa = b.a;
   }
   for (int32_t i = 0; i <= 512; i++) { const uint32_t v = (uint32_t)root((uint32_t)(i * 37) * 16384u); bright_[i] = (int16_t)least(1120, (int32_t)((v * (uint32_t)root((uint32_t)root(v * 16384u) * 16384u)) >> 18)); }
   for (int32_t i = 0; i <= 256; i++) half_[i] = (int16_t)least(256, root((uint32_t)i * 256u));
@@ -354,7 +365,7 @@ void update(float dt, const InputFrame& input) {
   }
   shape();
   for (; t > 0; t -= 18) step(least(t, 18));  // in short steps, or long bars that are pressed together tremble
-  shape();
+  shape(true);
 }
 
 static inline int32_t span(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 16); }
@@ -408,7 +419,7 @@ static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, int3
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3, keep = span(inn, 65536 - ((k3 * 96) >> 8));  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = (((65536 - k3) * 7) >> 3) - (((k3 >> 4) * ((65536 - k3) >> 4)) >> 9), keep = span(inn, 65536 - ((k3 * 96) >> 8));  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = (o.loud * least(UP, o.age) * (300 - ((k_[3] * 2) >> 10)) / (UP << 8) * least(256, most(0, LAST - o.age))) >> 8;  // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
@@ -418,7 +429,7 @@ void draw() {
   for (int32_t k = 0; k < N * 2; k += 3 - two_) {
     const Part& b = p_[k];
     const int32_t ca = mag(b.c), na = mag(b.n), ex = ((b.A * ca + b.B * na) >> 14) + 128, ey = ((b.A * na + b.B * ca) >> 14) + 128;  // how far it goes to the side and up
-    const int32_t c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), f = ((160 + least(hold_, b_[k >> 1].held) * 420 / hold_) * (k3 >> 4)) >> 12;  // and with K3 up every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
+    const int32_t c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), f = ((190 + ((least(hold_, b_[k >> 1].warm) * 560 / hold_ * (k3 >> 4)) >> 12)) * (k3 >> 4)) >> 12;  // and with K3 up every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
     for (int32_t y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (int32_t x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8)  // it can come in on one side while it leaves on the other
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];
