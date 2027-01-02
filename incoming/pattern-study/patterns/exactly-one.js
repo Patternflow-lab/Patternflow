@@ -44,7 +44,7 @@ const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
-const SOFT = 682; // how steeply the light falls off along a stick that is not all lit. This much takes an LED and a half
+const SOFT = 450; // how steeply the light falls off along a stick that is not all lit. This much takes a little over two LEDs
 const COMB = [17500, 5000, 15500]; // where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 

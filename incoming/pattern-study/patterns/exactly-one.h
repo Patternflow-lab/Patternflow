@@ -55,8 +55,8 @@ constexpr int32_t SPOTS[2][2] = {{-1100, 1700}, {900, -2300}}, WAY = 7186;
 constexpr int32_t MORE = 260;
 // Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
 constexpr int32_t GATHER = 216;
-// How steeply the light falls off along a stick that is not all lit. This much takes an LED and a half.
-constexpr int32_t SOFT = 682;
+// How steeply the light falls off along a stick that is not all lit. This much takes a little over two LEDs.
+constexpr int32_t SOFT = 450;
 // Where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them.
 constexpr int32_t COMB[3] = {17500, 5000, 15500};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
