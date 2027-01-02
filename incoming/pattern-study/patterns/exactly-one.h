@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How much of the lace has been combed. It opens down here, where the sticks stand square to each other. On the way up a comb is drawn from the middle towards the top and the bottom. Under it the sticks go out as they lay in the lace and come up turned about their middles, each running on into the next like hair, along curves that part and close round two spots. Halfway there is hair in the middle and lace above and below it. Up here all of it is hair
+// Knob 3: Comb. How much of the lace has been combed. It opens down here, where the sticks stand square to each other. On the way up the same sticks come up out of the dark turned about their middles, each running on into the next like hair, along curves that part and close round two spots. It begins in the middle and spreads to the top and the bottom, and the lace sinks away beneath it. Halfway one shows through the other. Up here all of it is hair
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -58,7 +58,7 @@ constexpr int32_t GATHER = 216;
 // How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
 constexpr int32_t SOFT = 500;
 // How far from the middle the comb sets in, 64 to an LED, how far it is from where it starts on the lace to where it is done with it, and how much further the light gets along a stick that has been combed, 256 for twice as far.
-constexpr int32_t COMB[3] = {1024, 4096, 218};
+constexpr int32_t COMB[3] = {2048, 10240, 218};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -265,14 +265,14 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   if (c0 + (cool_ >> 8) <= 0 && !warm) return;
   const int32_t across = (i + j) & 1;
   const int32_t turn = clip((drawn_ - clip(mag(y), COMB[0], H * 32)) * 256 / COMB[1], 0, 256);  // how far the comb has got with this one
-  for (int32_t set = turn > 255; set <= (turn > 0); set++) {  // under the comb a stick goes out as it lies in the lace, and comes up as it is combed
+  for (int32_t set = turn > 255; set <= (turn > 0); set++) {  // under the comb a stick goes out as it lies in the lace, and comes up twice as fast as it is combed
     const int32_t far = set ? wide_ + ((long_ * (turn + drawing_)) >> 9) : wide_;  // how far the light has run along this one
     beyond_ = far > 16384;
     const int32_t fall = ((beyond_ ? MORE : SP - 32) * SOFT) >> 8, open = beyond_ ? far - 16384 : far;
     near_ = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past_ = near_ - fall, dark_ = clip(past_, 0, 256);
     const int32_t len = a < 256 || !beyond_ ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8);
     const int32_t born = set ? least(a >> 2, 256) : a > 255 ? 256 : beyond_ ? 256 : part + (((256 - part) * least(near_, 256)) >> 8);  // where the sticks are points a new one comes up slowly. A combed one takes four rounds, as it starts from no other's end
-    const int32_t lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn)) >> 8;
+    const int32_t lit = (born * (set ? DARK + (((256 - DARK) * least(turn, 128)) >> 7) : 256 - turn)) >> 8;
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
       const int32_t way = (across ? 16384 : 0) + comb_[j * NX + i] * 128;
@@ -296,7 +296,7 @@ void draw() {
   wide_ = (65536 + k1) >> 2;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
   const int32_t shut = most(16384 - wide_, 0) >> 6;
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
-  drawn_ = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8, drawing_ = k3 >> 7;  // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed, half of it while it passes and half by the end of the turn
+  drawn_ = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 17)) * ((H * 32 + COMB[1] - COMB[0]) >> 3)) >> 12), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8, drawing_ = k3 >> 7;  // how far out the comb has been drawn, a quarter as fast again at first and a quarter slower at the end, and how much further the light gets along what it has passed, half of it while it passes and half by the end of the turn
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
