@@ -122,7 +122,7 @@ const met = { f: 0, side: 2, v: 0 }; // what the last look ran into: which stack
 
 export function draw(display, params) {
   const s = params.st, [k1, k2] = s.k, { m, e, lag, high, bow, ink, cut } = s;
-  const over = max(k1 - 13107, 0), bend = ((k1 * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 9) >> 5), gone = 65536 - k2, x0 = max(gone - 2731, 0) >> 2; // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
+  const over = max(k1 - 13107, 0), bend = ((k1 * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 13) >> 5) - ((over * 3) >> 4), gone = 65536 - k2, x0 = max(gone - 2731, 0) >> 2; // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
   const slit = min(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2); // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
   for (let f = 0; f < 2; f++) for (let n = 0; n < STEPS; n++) { // what comes back from every depth, with the pulses on their way down
     let c = s.tone[f * STEPS + n], lit = 0;
@@ -138,7 +138,7 @@ export function draw(display, params) {
       gx[j] = (m[o] * PER[i]) >> 14, gy[j] = (m[o + 1] * PER[i]) >> 14, r[j] = (m[o + 2] * RATE[i]) >> 14, inv[j] = div(BACK[i], m[o + 2]);
       at0[j] = (s.pos[j] >> 4) - ((gx[j] * 63 + gy[j] * 127) >> 1);
     }
-    edge[f] = div(16777216, (PER[2] * s.c[f]) >> 14);
+    edge[f] = div(11184810, (PER[2] * s.c[f]) >> 14); // the back of a cut goes soft over an LED and a half
     const a = (s.swing[6 + f] >>> 6) & 65535, c = (s.swing[8 + f] >>> 6) & 65535, b = f * 76;
     for (let i = 0; i < 76; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
@@ -186,7 +186,7 @@ export function draw(display, params) {
       let c = seen(o);
       const f = (id[o] >> 18) & 1, q = into[o];
       if (count && ((id[o] >> 16) & 3) === 3) if (f) many1 += 2; else many0 += 2;
-      if (q < 256) see(x, 195, f * 32 + ((id[o] >> 8) & 31)), c = mix(seen(195), c, q); // along the back of a cut, and where a wall is about to end, what is behind it shows too
+      if (q < 256) see(x, 195, f * 32 + ((id[o] >> 8) & 31)), c = mix(mix(0, seen(195), min(into[195], 256)), c, q); // along the back of a cut, and where a wall is about to end, what is behind it shows too
       display.setPixel(x, row, c >>> 16, (c >> 8) & 255, c & 255);
     }
   };

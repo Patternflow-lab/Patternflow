@@ -212,14 +212,14 @@ template <bool COUNT> static void paint(int32_t y, int32_t o) {
     const int32_t hit = id_[o], f = (hit >> 18) & 1, q = into_[o];
     uint32_t c = seen(o);
     if (COUNT && ((hit >> 16) & 3) == 3) many_[f] += 2;
-    if (q < 256) see<true>(x, 195, f * 32 + ((hit >> 8) & 31)), c = mix(seen(195), c, q);  // along the back of a cut, and where a wall is about to end, what is behind it shows too
+    if (q < 256) see<true>(x, 195, f * 32 + ((hit >> 8) & 31)), c = mix(mix(0, seen(195), least(into_[195], 256)), c, q);  // along the back of a cut, and where a wall is about to end, what is behind it shows too
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }
 }
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t over = most(k_[0] - 13107, 0), bend = ((k_[0] * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 9) >> 5), gone = 65536 - k_[1], x0 = most(gone - 2731, 0) >> 2;  // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
+  const int32_t over = most(k_[0] - 13107, 0), bend = ((k_[0] * 4608) >> 12) + ((((over * (52429 - over)) >> 15) * 13) >> 5) - ((over * 3) >> 4), gone = 65536 - k_[1], x0 = most(gone - 2731, 0) >> 2;  // how far the walls are bent, 65536 to the way to the next, a little sooner above where it opens, and how much of them is sawn away
   const int32_t slit = least(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2);  // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
   const int32_t sawn = least(gone, 8192);  // a wall cools first and is seen through after, both while it is still wide, or crumbs of it would be left. Boards take twice as long over it
   off_ = 2048 + (sawn >> 2), thin_ = 192 - (sawn >> 7), cool_ = 64 - (sawn >> 8), wane_ = WANE + sawn;
@@ -244,7 +244,7 @@ void draw() {
     }
     s.ex = along_[f][0] * 2;
     for (int32_t i = 0; i < 32; i++) slid_[f][i] = (lag_[f][i] * loose_) >> 15;
-    s.edge = 16777216 / ((PER[2] * flat_[f]) >> 14);
+    s.edge = 11184810 / ((PER[2] * flat_[f]) >> 14);  // the back of a cut goes soft over an LED and a half
     const int32_t a = swung(6 + f), c = swung(8 + f);
     for (int32_t i = 0; i < 76; i++) bow_[f][i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
