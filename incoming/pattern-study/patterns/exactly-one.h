@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and run out into lines. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left
+// Knob 3: Comb. How far the sticks are turned out of the lace. It opens down here, where they stand square to each other. On the way up the lace goes out while a second set of the same sticks comes up through it, each turned about its own middle and all of them combed along curves that part and close round two spots. Up here only those are left, and they have grown until they run into one another like hair
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -191,7 +191,7 @@ void update(float dt, const InputFrame& input) {
   while (f_ >= 65536) f_ -= 65536, round_();
 }
 
-static int32_t near_, past_, gather_, cool_, combed_, square_, swell_, more_, ball_, flat_, px_, py_, press_;
+static int32_t near_, past_, gather_, hair_, cool_, combed_, square_, swell_, more_, ball_, flat_, px_, py_, press_;
 static bool running_, beyond_;
 
 // Where two sticks meet the brighter is seen.
@@ -258,7 +258,8 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
       const int32_t way = (across ? 16384 : 0) + comb_[j * NX + i] * 128;
-      ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
+      const int32_t out = (len * hair_) >> 8;
+      ux = (sine(way + 16384) * out) >> 14, uy = (sine(way) * out) >> 14;
     }
     const int32_t heat = warm ? (ring(x - ux, y - uy) * warm) >> 7 : 0, hotter = warm ? (ring(x + ux, y + uy) * warm) >> 7 : 0;  // at its two ends
     if (c0 + (cool_ >> 8) <= 0 && !heat && !hotter) continue;
@@ -284,6 +285,7 @@ void draw() {
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
   const int32_t k3 = at_[2] >> 1;
   combed_ = k3 ? DARK + ((least(k3, 16384) * (256 - DARK)) >> 14) : 0, square_ = (32768 - k3) >> 7;  // how bright the combed sticks and the square ones are, 256 to all of it
+  hair_ = 256 + ((((most(k3 - 10240, 0) * 160) >> 15) * (beyond_ ? 16384 - open : 16384)) >> 14);  // how long the combed ones get, 256 for as long as they were. Those that run on past their neighbours are long enough
   const int32_t even = most(least(k4 >> 2, 256), combed_);
   for (int32_t i = 0; i <= 64; i++) ease_[i] = (uint16_t)(i * 4 + (((256 - ((64 - i) * (64 - i) * (64 - i) >> 10) - i * 4) * even) >> 8));  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   more_ = root(k4 * 4) * SWOLLEN, ball_ = BALL[0] + ((k4 * BALL[1]) >> 14), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
