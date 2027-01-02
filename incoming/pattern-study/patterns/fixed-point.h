@@ -270,7 +270,7 @@ void draw() {
   const int32_t k1 = at_[0] >> 2, k2 = at_[1] >> 8, k3 = at_[2] >> 2, k4 = at_[3] >> 2;
   const int32_t aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
   const int32_t half = least(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), REACH / ((swell >> 8) + 1));
-  fat_ = 44 + ((k2 * 10) >> 8) + ((k2 * k2 * 15) >> 16);  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
+  fat_ = 30 + ((k2 * 34) >> 8) + ((k2 * k2 * 7) >> 16);  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
   const int32_t fine = clip(130 - fat_, 0, 20), sway = fine * 2;  // how much of a fine one fades when it runs fast
   const int32_t few = least(786432 / half, 256);
   share_ = (few * (few + 256)) >> 9, most_ = DUST[0] + ((k2 * k2 * DUST[1]) >> 16);  // the longer they are the fewer there is room for

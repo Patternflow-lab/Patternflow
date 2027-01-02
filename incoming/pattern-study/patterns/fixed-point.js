@@ -217,7 +217,7 @@ export function draw(display, params) {
   const k1 = at[0] >> 2, k2 = at[1] >> 8, k3 = at[2] >> 2, k4 = at[3] >> 2;
   const aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
   const half = min(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), div(REACH, (swell >> 8) + 1));
-  const fat = s.fat = 44 + ((k2 * 10) >> 8) + ((k2 * k2 * 15) >> 16), fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
+  const fat = s.fat = 30 + ((k2 * 34) >> 8) + ((k2 * k2 * 7) >> 16), fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
   const few = min(div(786432, half), 256);
   s.share = (few * (few + 256)) >> 9, s.most = DUST[0] + ((k2 * k2 * DUST[1]) >> 16); // the longer they are the fewer there is room for
   const calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + ((abs(k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
