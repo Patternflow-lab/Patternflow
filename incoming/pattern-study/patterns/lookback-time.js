@@ -1,7 +1,21 @@
 // ===== Patternflow pattern =====
 // Title:   Lookback Time
 // Family:  lookback-time
-// Idea:    TODO
+// Idea:    A lamp stands just off the top left corner of the panel, and its
+//          light is slow. It needs more than four seconds to get to the far
+//          corner. On the way it goes through three shells round the lamp, one
+//          inside the other, and each of them turns and rocks at its own pace.
+//          A shell is plates with gaps between them, and a plate turns dark
+//          into light and light into dark. So what you see far out has gone
+//          through the shells seconds ago, when they stood elsewhere, and the
+//          straight edge of a plate comes out as a long bent blade. The blades
+//          are not moved. They are what the shells did, written outward. After
+//          one to three and a half seconds the lamp itself goes from white to
+//          green or back, and that runs out over the blades as a band of
+//          colour.
+//          (Lookback time is what astronomers call it: the farther away a
+//          thing is, the longer ago you see it. Two plates that undo each
+//          other are half wave plates between polarizers. Both from memory)
 // Author:  patternflow-lab
 // Date:    2027-01-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -9,13 +23,13 @@
 // Round:   831
 // ===============================
 // @matrix 64x128
-// @knobs Speed=-1..1, Cover=0..4, Spread=-1..1, Ratchet=0.06..1
-// Buttons: K3 tap spins every shell on
+// @knobs Speed=-1..1, Cover=0..4, Spread=-1..1, Fold=0.06..1
+// Buttons: K3 tap slides every blade on the panel over by about its own width, those of one shell one way and those of the next the other way. It sets off in the frame it is pressed and comes to rest in nine tenths of a second. A tap within two and a half seconds of the last one slides them less
 //
-// Knob 1: Speed.
-// Knob 2: Cover.
-// Knob 3: Near.
-// Knob 4: Swing.
+// Knob 1: Speed. How fast the light gets along. Down here it crawls, and a shell has turned back and forth while it was on its way, so the blades snake down the panel. It opens halfway up. Up here it is out at the far corner before a shell has got anywhere, and the blades are straight lances that fan out from the lamp
+// Knob 2: Cover. How much of a shell is plates. Down here a plate is a thread, and a few bright lines cross on the dark. It opens halfway up, where a third of a shell is plates. Up here the plates are wider than the gaps, and there is as much light on the panel as dark
+// Knob 3: Spread. How far the second shell and the third are from the lamp. Down here the light goes through all three near the top, and most of the panel is cut up small. It opens halfway up, with the second a third of the way to the far corner and the third most of the way. Up here both are off the panel and whole blades run from top to bottom
+// Knob 4: Fold. How far the light is turned round the lamp while it is on its way, out to one side, then to the other. It opens down here, where it runs straight and the blades have only the bends the shells gave them. On the way up they break at four rings round the lamp, a little more with every click, and up here they zigzag down the panel
 
 const W = 64, H = 128, SHELLS = 3, PAST = 512, BINS = 576; // so many moments of every shell are kept, 32 to a second, and so many steps out from the lamp, 4 to an LED
 const { max, min, abs, floor, imul, trunc } = Math;
@@ -25,24 +39,25 @@ const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 16384, 32768, 69719]; // where the
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const START = [-48, 80, 190], PLATES = [13, 9, 17]; // how far out each shell is, 4 to an LED, and how many plates are on it all the way round
 const DRIFT = [600, -480, 390], ROCK = [17800000, 23900000, 15600000], FAR = [2496, 1924, 2539]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
-const REST = [18462, 15303, 21622], CATCH = 6; // with K4 up a shell stands still every half of a plate and a gap. Where the standing places are, and how many times faster than its turning it goes from one to the next
-const SLOW = [4700, 30000]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down
-const LX = -160, LY = -288, OUT = 329, SPREAD = [5000, 7200, 2700]; // where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add
-const THREAD = 300; // how wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. Halfway round is 32768 and that is K2 up
-const KICK = 32768, CALM = 2560, EASE = 600; // how far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second
+const FOLDS = [[0, 0], [110, 4500], [260, -3000], [460, 2000], [700, -1500]]; // K4 turns the light round the lamp on its way, farther out and farther, and back again. How far out the corners are, 4 to an LED, and how far it has been turned there, 65536 to all the way round
+const SLOW = [4700, 25000]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down
+const LX = -160, LY = -288, OUT = 329, SPREAD = [5400, 5600, 700]; // where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add
+const THREAD = 300, WHOLE = 40000; // how wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. And how wide with K2 up
+const KICK = 24576, CALM = 2560, EASE = 900; // how far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second
 const HOLD = [[56, 56], [40, 40]], TURN = 18; // how many ticks the lamp is white, at least and up to so much more, and how many it is not. And how much of the way from one to the other it goes in a tick, 256 to all of it
 const WHITE = [0x586068, 0xffffff], GREEN = [0x005c50, 0x18ffb0], DARK = 0x000410; // the light, from the dim side of a plate to the bright one, and none
 
 export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    turn: new Int32Array(1025), sec: new Int32Array(1025), near: new Int32Array(BINS), at: new Int32Array(SHELLS), rate: new Int32Array(SHELLS), rock: new Uint32Array(SHELLS * 2),
+    turn: new Int32Array(1025), sec: new Int32Array(1025), near: new Int32Array(BINS), fold: new Int32Array(BINS), at: new Int32Array(SHELLS), rate: new Int32Array(SHELLS), rock: new Uint32Array(SHELLS * 2),
     gone: new Uint16Array(SHELLS * PAST), swung: new Int16Array(SHELLS * PAST), hue: new Uint8Array(PAST),
     edge: new Uint16Array(SHELLS * BINS), fine: new Uint16Array(SHELLS * BINS), through: new Uint8Array(BINS), rim: new Uint8Array(BINS), dim: new Uint32Array(BINS >> 2), lit: new Uint32Array(BINS >> 2),
     head: 0, late: 0, calm: CALM, slid: 0, push: 0, rest: 0, next: 20, lamp: 0,
   };
   for (let i = 0; i <= 1024; i++) s.turn[i] = arc(i), s.sec[i] = root(268435456 + i * i * 256); // the eighth of a turn, 8192 to it, and how much longer the slant is, 16384 to one
   for (let q = 0; q < BINS; q++) s.near[q] = div(667552, q + (OUT >> 2)); // how much of a turn goes by in an LED along an arc, 1048576 to all of it
+  for (let i = 1; i < FOLDS.length; i++) for (let q = FOLDS[i - 1][0]; q < min(BINS, FOLDS[i][0]); q++) s.fold[q] = FOLDS[i - 1][1] + div((FOLDS[i][1] - FOLDS[i - 1][1]) * (q - FOLDS[i - 1][0]), FOLDS[i][0] - FOLDS[i - 1][0]);
   for (let b = 0; b < SHELLS; b++) s.at[b] = deal(s, 65536), s.rate[b] = (DRIFT[b] * (928 + deal(s, 192))) >> 10, s.rock[b] = deal(s, 65536) * 65536, s.rock[b + SHELLS] = deal(s, 65536) * 65536;
   for (let i = 0; i < PAST; i++) tick(s);
 }
@@ -116,12 +131,12 @@ function polar(s, dx, dy) { // how far from the lamp, 16 to an LED, and which wa
 export function draw(display, params) {
   const s = params.st, [k1, k2, k3, k4] = s.k, back = (65536 - k1) >> 4, slow = SLOW[0] + ((SLOW[1] * ((back * (3200 + ((back * 896) >> 12))) >> 12)) >> 12);
   const wide = (k3 >> 3) - 4096, away = two(SPREAD[0] + ((SPREAD[1] * wide) >> 12) + ((SPREAD[2] * ((wide * wide) >> 12)) >> 12)), start = START.map((v) => max(v, (v * away) >> 12)); // the first stays where it is
-  const grown = ((k2 >> 4) * (6144 - (k2 >> 5))) >> 12, held = ((k4 >> 4) * (6144 - (k4 >> 5))) >> 12, now = (s.head + PAST - 1) * 65536 + s.late * 2048;
+  const grown = ((k2 >> 4) * (5120 - (k2 >> 6))) >> 12, bent = ((k4 >> 4) * (7168 - (k4 >> 6))) >> 12, now = (s.head + PAST - 1) * 65536 + s.late * 2048;
   for (let q = 0; q < BINS; q += 4) { // what colour the lamp was, step by step away from it. Out there is the light that left it some time ago
     const at = now - q * slow, i = at >> 16, a = s.hue[i & (PAST - 1)], hue = a + (((s.hue[(i + 1) & (PAST - 1)] - a) * ((at >> 8) & 255)) >> 8);
     s.dim[q >> 2] = mix(WHITE[0], GREEN[0], hue), s.lit[q >> 2] = mix(WHITE[1], GREEN[1], hue);
   }
-  const half = PLATES.map((n) => (n * THREAD + (((32768 - n * THREAD) * grown) >> 12)) >> 1), up = half.map((o) => div(8388608, o)), down = half.map((o) => div(8388608, 32768 - o)); // how much of a plate and a gap half of a plate is, and how fast it gets brighter across the one and dimmer across the other
+  const half = PLATES.map((n) => (n * THREAD + (((WHOLE - n * THREAD) * grown) >> 12)) >> 1), up = half.map((o) => div(8388608, o)), down = half.map((o) => div(8388608, 32768 - o)); // how much of a plate and a gap half of a plate is, and how fast it gets brighter across the one and dimmer across the other
   s.through.fill(0), s.rim.fill(4);
   for (let b = 0; b < SHELLS; b++) { // and where the middle of a plate was on each shell when the light went through it
     const g = b * PAST, e = b * BINS, first = max(0, start[b] - 1), slid = (b & 1 ? -s.slid : s.slid) + half[b];
@@ -129,8 +144,7 @@ export function draw(display, params) {
     for (let q = first; q < BINS; q++) {
       const at = now - max(0, q - start[b]) * slow, i = at >> 16, f = (at >> 8) & 255, a = g + (i & (PAST - 1)), c = g + ((i + 1) & (PAST - 1));
       let by = s.gone[a] + ((((s.gone[c] - s.gone[a]) << 16 >> 16) * f) >> 8) + ((s.swung[a] + (((s.swung[c] - s.swung[a]) * f) >> 8)) << 3);
-      const part = (by + REST[b]) & 32767;
-      by = by + slid + (((clip((part - 16384) * CATCH + 16384, 0, 32768) - part) * held) >> 12);
+      by = by + slid + ((s.fold[q] * bent) >> 12) * PLATES[b];
       const along = abs(((by - was) << 16) >> 16) * 4, round = (s.near[q] * PLATES[b]) >> 4;
       const steep = q === first ? round : max(round, along) + ((min(round, along) * 3) >> 3);
       s.edge[e + q] = by, s.fine[e + q] = min(65535, div(131072, steep)), s.through[q] = b + 1, s.rim[q] = min(4, q - start[b] + 2), was = by;

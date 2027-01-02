@@ -29,7 +29,7 @@
 
 namespace LookbackTime {
 const char* NAME = "Lookback Time";
-const char* const KNOB_LABELS[4] = {"Speed", "Cover", "Spread", "Ratchet"};
+const char* const KNOB_LABELS[4] = {"Speed", "Cover", "Spread", "Fold"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -45,16 +45,16 @@ constexpr int32_t GLIDE = 136;
 constexpr int32_t START[SHELLS] = {-48, 80, 190}, PLATES[SHELLS] = {13, 9, 17};
 // How far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap.
 constexpr int32_t DRIFT[SHELLS] = {600, -480, 390}; constexpr uint32_t ROCK[SHELLS] = {17800000, 23900000, 15600000}; constexpr int32_t FAR[SHELLS] = {2496, 1924, 2539};
-// With K4 up a shell stands still every half of a plate and a gap. Where the standing places are, and how many times faster than its turning it goes from one to the next.
-constexpr int32_t REST[SHELLS] = {18462, 15303, 21622}, CATCH = 6;
+// K4 turns the light round the lamp on its way, farther out and farther, and back again. How far out the corners are, 4 to an LED, and how far it has been turned there, 65536 to all the way round.
+constexpr int32_t CORNERS = 5, FOLDS[CORNERS][2] = {{0, 0}, {110, 4500}, {260, -3000}, {460, 2000}, {700, -1500}};
 // How many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down.
-constexpr int32_t SLOW[2] = {4700, 30000};
+constexpr int32_t SLOW[2] = {4700, 25000};
 // Where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add.
-constexpr int32_t LX = -160, LY = -288, OUT = 329, SPREAD[3] = {5000, 7200, 2700};
-// How wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. Halfway round is 32768 and that is K2 up.
-constexpr int32_t THREAD = 300;
+constexpr int32_t LX = -160, LY = -288, OUT = 329, SPREAD[3] = {5400, 5600, 700};
+// How wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. And how wide with K2 up.
+constexpr int32_t THREAD = 300, WHOLE = 40000;
 // How far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second.
-constexpr int32_t KICK = 32768, CALM = 2560, EASE = 600;
+constexpr int32_t KICK = 24576, CALM = 2560, EASE = 900;
 // How many ticks the lamp is white, at least and up to so much more, and how many it is not. And how much of the way from one to the other it goes in a tick, 256 to all of it.
 constexpr int32_t HOLD[2][2] = {{56, 56}, {40, 40}}, TURN = 18;
 
@@ -63,7 +63,7 @@ constexpr Ink of(uint32_t c) { return {c & 0xff00ffu, (c >> 8) & 255u}; }
 // The light, from the dim side of a plate to the bright one, and none.
 constexpr Ink WHITE[2] = {of(0x586068), of(0xffffff)}, GREEN[2] = {of(0x005c50), of(0x18ffb0)}, DARK = of(0x000410);
 
-float speedK = 0.0f, coverK = 2.0f, spreadK = 0.0f, ratchetK = 0.06f;  // where the Lab opens them
+float speedK = 0.0f, coverK = 2.0f, spreadK = 0.0f, foldK = 0.06f;  // where the Lab opens them
 
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static uint32_t seed_, rock_[SHELLS * 2];
@@ -74,7 +74,7 @@ static uint16_t gone_[SHELLS][PAST], near_[BINS];
 struct Ring { uint16_t edge, fine; };  // where the middle of a plate was, and how sharp its edge is there
 static Ring ring_[BINS][SHELLS];
 static uint8_t through_[BINS], rim_[BINS];
-static int16_t swung_[SHELLS][PAST];
+static int16_t swung_[SHELLS][PAST], fold_[BINS];
 static uint8_t hue_[PAST];
 static Ink dim_[BINS / 4], lit_[BINS / 4];
 
@@ -142,6 +142,7 @@ void setup() {
   on_ = part_ = head_ = late_ = slid_ = push_ = rest_ = lamp_ = 0, calm_ = CALM, next_ = 20;
   for (int32_t i = 0; i <= 1024; i++) turn_[i] = (uint16_t)arc(i), sec_[i] = (uint16_t)root(268435456 + i * i * 256);
   for (int32_t q = 0; q < BINS; q++) near_[q] = (uint16_t)(667552 / (q + (OUT >> 2)));  // how much of a turn goes by in an LED along an arc, 1048576 to all of it
+  for (int32_t i = 1; i < CORNERS; i++) for (int32_t q = FOLDS[i - 1][0]; q < least(BINS, FOLDS[i][0]); q++) fold_[q] = (int16_t)(FOLDS[i - 1][1] + (FOLDS[i][1] - FOLDS[i - 1][1]) * (q - FOLDS[i - 1][0]) / (FOLDS[i][0] - FOLDS[i - 1][0]));
   for (int32_t b = 0; b < SHELLS; b++) {
     at_[b] = deal(65536);
     rate_[b] = (DRIFT[b] * (928 + deal(192))) >> 10;
@@ -153,7 +154,7 @@ void setup() {
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&speedK, &coverK, &spreadK, &ratchetK};
+  float* const knob[4] = {&speedK, &coverK, &spreadK, &foldK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000) * 16;
   const int32_t t = part_ / 15625;  // 1024 to a second
   part_ -= t * 15625;
@@ -176,10 +177,10 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t back = (65536 - k_[0]) >> 4, slow = SLOW[0] + ((SLOW[1] * ((back * (3200 + ((back * 896) >> 12))) >> 12)) >> 12);
   const int32_t wide = (k_[2] >> 3) - 4096, away = two(SPREAD[0] + ((SPREAD[1] * wide) >> 12) + ((SPREAD[2] * ((wide * wide) >> 12)) >> 12));
-  const int32_t grown = ((k_[1] >> 4) * (6144 - (k_[1] >> 5))) >> 12, held = ((k_[3] >> 4) * (6144 - (k_[3] >> 5))) >> 12, now = (head_ + PAST - 1) * 65536 + late_ * 2048;
+  const int32_t grown = ((k_[1] >> 4) * (5120 - (k_[1] >> 6))) >> 12, bent = ((k_[3] >> 4) * (7168 - (k_[3] >> 6))) >> 12, now = (head_ + PAST - 1) * 65536 + late_ * 2048;
   int32_t start[SHELLS], half[SHELLS], up[SHELLS], down[SHELLS];
   for (int32_t b = 0; b < SHELLS; b++) {  // how much of a plate and a gap half of a plate is, and how fast it gets brighter across the one and dimmer across the other
-    start[b] = most(START[b], (START[b] * away) >> 12), half[b] = (PLATES[b] * THREAD + (((32768 - PLATES[b] * THREAD) * grown) >> 12)) >> 1;
+    start[b] = most(START[b], (START[b] * away) >> 12), half[b] = (PLATES[b] * THREAD + (((WHOLE - PLATES[b] * THREAD) * grown) >> 12)) >> 1;
     up[b] = 8388608 / half[b], down[b] = 8388608 / (32768 - half[b]);
   }
   for (int32_t q = 0; q < BINS; q += 4) {  // what colour the lamp was, step by step away from it. Out there is the light that left it some time ago
@@ -194,8 +195,7 @@ void draw() {
     for (int32_t q = first; q < BINS; q++) {
       const int32_t at = now - most(0, q - start[b]) * slow, i = at >> 16, f = (at >> 8) & 255, a = i & (PAST - 1), c = (i + 1) & (PAST - 1);
       int32_t by = gone[a] + (((int16_t)(gone[c] - gone[a]) * f) >> 8) + ((swung[a] + (((swung[c] - swung[a]) * f) >> 8)) * 8);
-      const int32_t part = (by + REST[b]) & 32767;
-      by = by + slid + (((clip((part - 16384) * CATCH + 16384, 0, 32768) - part) * held) >> 12);
+      by = by + slid + ((fold_[q] * bent) >> 12) * PLATES[b];
       const int32_t along = mag((int16_t)(by - was)) * 4, round = (near_[q] * PLATES[b]) >> 4;
       const int32_t steep = q == first ? round : most(round, along) + ((least(round, along) * 3) >> 3);
       ring_[q][b] = {(uint16_t)by, (uint16_t)least(65535, 131072 / steep)}, through_[q] = (uint8_t)(b + 1), rim_[q] = (uint8_t)least(4, q - start[b] + 2), was = by;
