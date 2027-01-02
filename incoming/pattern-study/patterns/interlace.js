@@ -32,10 +32,10 @@ const mul = (a, b, n) => floor((a * b) / 2 ** n); // what a 64 bit product holds
 const LOW = [-1, 1, -1, -1], HIGH = [1, 5, 1, 1];
 const INK = [[74, 8, 255], [255, 58, 0], [255, 170, 110], [255, 236, 208]]; // the lines of now, the lines of a while ago, and what both of them show, far off and near
 const LATE = [350, 105]; // how many milliseconds the one picture is behind the other: 455 in the middle of K1, and 1120 at its top
-const TIE = 3775, PULL = 10937, DRAG = [26, 786]; // how hard a pendulum is held by its two neighbours, 65536 to one, how hard it is pulled back to the nearest half turn, 2^24 to a half turn, and what slows it, everywhere and at the near end, where the twists have to run out
+const TIE = 3775, PULL = 10937, DRAG = [26, 786, 400]; // how hard a pendulum is held by its two neighbours, 65536 to one, how hard it is pulled back to the nearest half turn, 2^24 to a half turn, and what slows it, everywhere, at the near end, where the twists have to run out, and against its neighbours
 const WIND = 3277, GAP = [800, 1700], BACK = 16384; // how fast the far end is wound on, how many milliseconds lie between two half turns, at the least and how many more, and how often it is wound back instead, 65536 to always
 const TURN = [-4400, 9900, 52400], R = [22000, 6600], SWAY = [512, 520]; // where the bands come from: how far round from straight above, in the middle of K3, and how much more at its ends, 65536 to a full turn, and how much of that they lean. How far from the middle of the panel, 256 to an LED, and how much nearer from the side. And how far that point swings, and how far they lean with it
-const DEEP = 1800, RATE = 105700, FINE = 81920; // how many pendulums there are to an LED where the strips are one LED away from that point. How many bands there are to as many LEDs as it is away from it, 65536 to one, and how many times two as many at the top of K4, 65536 to once
+const DEEP = 1800, RATE = 105700, FINE = [52000, 81920]; // how many pendulums there are to an LED where the strips are one LED away from that point. How many bands there are to as many LEDs as it is away from it, 65536 to one, and how many times two as few at the bottom of K4 and as many at its top, 65536 to once
 const PACE = [193, 211910, 157220, 129877]; // how fast the bands slide, 2^32 to a band in a millisecond, a thousandth of it, and how fast the point swings, 2^32 to a round
 const SLANT = 110; // how much later a twist gets to the one side of the strips than to the other, 256 to as many LEDs along them as across
 const KICK = 14000, PUSH = 190, SOON = [42, 62], REST = 1500; // how far a tap throws each picture, 65536 to a band, for how many milliseconds, how soon it is there and how soon it is back, and how long until it has all its strength again
@@ -71,7 +71,10 @@ function swing(s) { // one tick of the pendulums, 2^24 to a half turn. They go r
     const tie = ((p[i ? i - 1 : 0] - p[i]) | 0) + ((p[i + 1] - p[i]) | 0);
     v[i] += mul(tie, TIE, 16) - ((PULL * sine(p[i] >> 8)) >> 14) - mul(v[i], DRAG[0] + max(5 - i, 0) * DRAG[1], 16);
   }
-  for (let i = 0; i < N - 1; i++) p[i] = (p[i] + v[i]) | 0;
+  for (let i = 0, was = v[0]; i < N - 1; i++) { // a neighbour that swings faster takes them along, or the twists would leave ripples behind
+    const mine = v[i];
+    v[i] += mul(was + v[min(i + 1, N - 2)] - 2 * mine, DRAG[2], 16), was = mine, p[i] = (p[i] + v[i]) | 0;
+  }
   s.tick = (s.tick + 1) & 3;
   if (s.tick) return;
   s.head = (s.head + 1) % KEPT;
@@ -121,7 +124,7 @@ function part(u, fine) { // how much of an LED is lit there, 256 to all of it, a
 }
 export function draw(display, params) {
   const s = params.st, { rate, ink, lies } = s, [now, old] = lies;
-  const k1 = s.at[0] + 65536, k3 = s.at[2], k4 = mul(s.at[3], FINE, 16), ago = mul(k1, LATE[0] + mul(k1, LATE[1] * 2, 17), 16);
+  const k1 = s.at[0] + 65536, k3 = s.at[2], k4 = mul(s.at[3], FINE[s.at[3] < 0 ? 0 : 1], 16), ago = mul(k1, LATE[0] + mul(k1, LATE[1] * 2, 17), 16);
   then(s, 0, 0), then(s, 1, ago), lay(s, 0), lay(s, 1);
   const turn = TURN[0] + mul(k3, TURN[1], 16), far = R[0] - ((R[1] * abs(sine(turn))) >> 14), lean = mul(turn, TURN[2], 16) + ((SWAY[1] * sine(s.ph[3] >>> 16)) >> 14);
   const vx = 8064 + ((far * sine(turn)) >> 14) + ((SWAY[0] * sine(s.ph[1] >>> 16)) >> 14), vy = 16256 - ((far * sine(turn + 16384)) >> 14) + ((SWAY[0] * sine(s.ph[2] >>> 16)) >> 14);
@@ -144,8 +147,8 @@ export function draw(display, params) {
       const a0 = now[j], a1 = ((now[j + 1] - a0) << 16) >> 16, b0 = old[j], b1 = ((old[j + 1] - b0) << 16) >> 16;
       const a = part(u + a0 + ((a1 * h) >> 7) + slide + s.kick, steep(abs(across + ((a1 * SLANT) >> 7)), abs(along + a1 * 2)));
       const b = part(u + b0 + ((b1 * h) >> 7) + slid - s.kick, steep(abs(across + ((b1 * SLANT) >> 7)), abs(along + b1 * 2)));
-      const both = a * b, one = (a * (256 - b) * w) >> 8, two_ = (b * (256 - a) * (256 - w)) >> 8, o = i * 9;
-      display.setPixel(x, y, (ink[o] * one + ink[o + 3] * two_ + ink[o + 6] * both) >> 16, (ink[o + 1] * one + ink[o + 4] * two_ + ink[o + 7] * both) >> 16, (ink[o + 2] * one + ink[o + 5] * two_ + ink[o + 8] * both) >> 16);
+      const same = min(a, b), both = same * 256, one = (a - same) * w, other = (b - same) * (256 - w), o = i * 9;
+      display.setPixel(x, y, (ink[o] * one + ink[o + 3] * other + ink[o + 6] * both) >> 16, (ink[o + 1] * one + ink[o + 4] * other + ink[o + 7] * both) >> 16, (ink[o + 2] * one + ink[o + 5] * other + ink[o + 8] * both) >> 16);
     }
   }
 }
