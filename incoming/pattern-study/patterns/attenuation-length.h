@@ -36,40 +36,41 @@ constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
 // How deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down.
-constexpr int32_t DEEP = 4096, STEPS = DEEP >> 5;
+constexpr int32_t DEEP = 3072, STEPS = DEEP >> 5;
 // Where the four knobs start, and what takes each from there to 65536.
 constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] = {32768.0f, 32768.0f, 32768.0f, 69719.0f};
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
 // The three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
-constexpr int32_t PER[3] = {8218, 7860, 18079}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 38587597, 33554432};
+constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 38587597, 33554432};
 // How thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two.
-constexpr int32_t THICK = 4194, TALL = 55050, LONG = 57672, MANY = 3;
+constexpr int32_t THICK = 4400, TALL = 50000, MANY = 3, WANE = 6000;
 // How far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock.
-constexpr int32_t LEAN[3] = {1900, 9000, 730}, ACROSS[2] = {23990, 1565}, TURN[3] = {3650, 3960, 1560};
+constexpr int32_t LEAN[3] = {1900, 9000, 730}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 3960, 1560};
 // How fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends.
 constexpr int32_t SWINGS = 10; constexpr uint32_t SLOW[SWINGS] = {60, 15, 18, 22, 28, 36, 31, 41, 47, 53};
 // How hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut.
-constexpr int32_t PUSH = 1258291, HELD[2] = {2867, 6};
+constexpr int32_t PUSH = 1887436, HELD[2] = {2867, 6};
 // How far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full.
 constexpr int32_t RUN = 8, PULSE = 800, FULL = 1229, PULSES = 8;
 // The light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back.
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[2][7] = {
-  {{0, 0xfffaf0}, {260, 0xe8ec90}, {800, 0xbcc838}, {1500, 0x848c18}, {2400, 0x3c4208}, {3000, 0x121604}, {4096, 0}},
-  {{0, 0xfffaf0}, {260, 0xc8ccff}, {800, 0x8084f8}, {1500, 0x4844c8}, {2400, 0x221c70}, {3000, 0x0c0a2a}, {4096, 0}},
+  {{0, 0xfcfff8}, {220, 0xc0f4f0}, {620, 0x48c8cc}, {1200, 0x0c7480}, {1850, 0x06343e}, {2600, 0x010d12}, {3072, 0}},
+  {{0, 0xfffaf0}, {220, 0xe8d0ff}, {620, 0xac68ec}, {1200, 0x5c22a4}, {1850, 0x280c4c}, {2600, 0x0a0314}, {3072, 0}},
 };
-constexpr uint32_t HOT[2] = {0xf4f8a8, 0xd0d4ff}; constexpr int32_t SIDE[3] = {205, 230, 256};
+constexpr uint32_t HOT[2] = {0xd0fcf4, 0xf0dcff}; constexpr int32_t SIDE[3] = {205, 230, 256};
 
 float bendK = 0.0f, wholeK = 2.0f, leanK = 0.0f, crossK = 0.06f;  // where the Lab opens them
 
 static int32_t k_[4], to_[4], left_[4], on_, part_;
 static uint32_t seed_, swing_[SWINGS];
 static int32_t way_, pos_[2][3], m_[2][3][3], along_[2][2], flat_[2], cut_[2];
-static uint16_t lag_[2][32], high_[2][32][32];
-static int32_t bow_[2][150];
+static uint16_t lag_[2][32], high_[2][1024];
+static int32_t bow_[2][76];
 static uint32_t tone_[2][STEPS], ink_[9][STEPS];
 static int32_t age_[PULSES], loud_[PULSES], next_, calm_;
+static bool stale_;  // whether the colours on the way down are to be mixed again
 
 struct Stack { int32_t gx[3], gy[3], r[3], inv[3], at0[3], at[3], ex, run, edge; };  // how a stack runs over the panel and down
 static Stack stack_[2];
@@ -101,12 +102,12 @@ static inline uint32_t mix(uint32_t a, uint32_t b, int32_t much) {  // two colou
 void setup() {
   seed_ = esp_random();
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = left_[i] = 0;
-  on_ = part_ = next_ = 0, calm_ = FULL;
+  on_ = part_ = next_ = 0, calm_ = FULL, stale_ = true;
   for (int32_t i = 0; i < SWINGS; i++) swing_[i] = (uint32_t)deal(65536) * 64u;
   way_ = deal(65536) * 256;
   for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 3; i++) pos_[f][i] = deal(65536) * 8192;
   for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 32; i++) lag_[f][i] = (uint16_t)deal(65536);
-  for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 32; i++) for (int32_t n = 0; n < 32; n++) high_[f][i][n] = (uint16_t)deal(65536);
+  for (int32_t f = 0; f < 2; f++) for (int32_t i = 0; i < 1024; i++) high_[f][i] = (uint16_t)deal(65536);
   for (int32_t f = 0; f < 2; f++) {
     cut_[f] = 650;
     for (int32_t n = 0, j = 1; n < STEPS; n++) {
@@ -116,7 +117,7 @@ void setup() {
       tone_[f][n] = mix(a.c, b.c, (t - a.at) * 256 / (b.at - a.at));
     }
   }
-  for (int32_t i = 0; i < PULSES; i++) age_[i] = DEEP * 2, loud_[i] = 0;
+  for (int32_t i = 0; i < PULSES; i++) age_[i] = 8192, loud_[i] = 0;
 }
 
 void update(float dt, const InputFrame& input) {
@@ -133,13 +134,13 @@ void update(float dt, const InputFrame& input) {
     k_[i] += !on_ || t >= left_[i] ? to - k_[i] : (to - k_[i]) * t / left_[i], left_[i] -= t;
   }
   on_ = 1;
-  for (int32_t i = 0; i < PULSES; i++) age_[i] = least(DEEP * 2, age_[i] + t * RUN);
+  for (int32_t i = 0; i < PULSES; i++) age_[i] = least(8192, age_[i] + t * RUN);
   if (input.btnPressed[1]) age_[next_] = 0, loud_[next_] = 256 * calm_ / FULL, next_ = (next_ + 1) & (PULSES - 1), calm_ = 0;
   calm_ = least(FULL, calm_ + t);
   for (int32_t i = 0; i < SWINGS; i++) swing_[i] += SLOW[i] * (uint32_t)t;
   way_ = (way_ + 65 * t) & 16777215;
   for (int32_t f = 0; f < 2; f++) {  // how each stack stands. m holds for every way of the three how it runs across the panel, down the panel and into it, 16384 to one
-    const int32_t a = (way_ >> 8) + ((TURN[0] * sine(swung(0))) >> 14) + (f ? ((k_[3] * (ACROSS[0] >> 2)) >> 14) + ((ACROSS[1] * sine(swung(1))) >> 14) : 0);
+    const int32_t a = (way_ >> 8) + ((TURN[0] * sine(swung(0))) >> 14) + (f ? ACROSS[0] + ((k_[3] * (ACROSS[1] >> 2)) >> 14) + ((ACROSS[2] * sine(swung(1))) >> 14) : 0);
     const int32_t l = LEAN[0] + ((k_[2] * (LEAN[1] >> 2)) >> 14) + ((LEAN[2] * sine(swung(2 + f))) >> 14), b = TURN[1] + ((TURN[2] * sine(swung(4 + f))) >> 14);
     const int32_t ca = sine(a + 16384), sa = sine(a), c = sine(l + 16384), n = sine(l), cb = sine(b + 16384), sb = sine(b);
     const int32_t ex = f ? sa : -sa, ey = f ? -ca : ca, fx = -((n * ca) >> 14), fy = -((n * sa) >> 14);
@@ -155,26 +156,25 @@ void update(float dt, const InputFrame& input) {
 
 // What is met straight down from an LED: which plate, which side of it, how far down, and how far in from the plate's back. A way down that is outside jumps straight to where it comes in again. by looks past a plate's back edge.
 static void see(int32_t x, int32_t o, int32_t by0, int32_t by1) {
-  int32_t hit = 8 << 16, end = DEEP, v0 = 0;
+  int32_t hit = 8 << 16, end = DEEP, v0 = 0, left = 0;
   for (int32_t f = 0; f < 2 && end; f++) {
     const Stack& s = stack_[f];
-    const int32_t q = (s.run + s.ex * x) >> 1, *const bow = bow_[f] + (q >> 14);
-    const int32_t a = ((s.at[2] + s.gx[2] * x) >> 4) + bow[0] + (((bow[1] - bow[0]) * ((q >> 6) & 255)) >> 8) - (f ? by1 : by0) - (32768 - (THICK >> 1)), v = a & 65535;
+    const int32_t q = (s.run + s.ex * x) >> 1, *const bow = bow_[f] + (q >> 15);
+    const int32_t a = ((s.at[2] + s.gx[2] * x) >> 4) + bow[0] + (((bow[1] - bow[0]) * ((q >> 7) & 255)) >> 8) - (f ? by1 : by0) - (32768 - (THICK >> 1)), v = a & 65535;
     int32_t t = (most(v - THICK, 0) * s.inv[2] + 32767) >> 15;
     if (t >= end) continue;
     const int32_t u0 = ((s.at[0] + s.gx[0] * x) >> 4) - (32768 - (TALL >> 1)), u1 = (s.at[1] + s.gx[1] * x) >> 4;
     int32_t plate = a >> 16, side = t ? 2 : 3, out = (v * s.inv[2]) >> 15;
     do {  // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
-      const int32_t b = u1 - ((s.r[1] * t) >> 8) + lag_[f][plate & 31], w = (b - (32768 - (LONG >> 1))) & 65535, c = b * (1 << MANY) - half_, z = c & 65535;
-      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][(b >> 16) & 31][plate & 31]) & 65535;
-      if ((w <= LONG + 16) & (z <= left2_ + 64) & (d <= TALL + 16)) { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), end = t, v0 = v; break; }
-      if (w > LONG + 16) t += (((w - LONG) * s.inv[1]) >> 14) + 1, side = 1;
-      else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (14 + MANY)) + 1, side = 1;
+      const int32_t b = u1 - ((s.r[1] * t) >> 8) + lag_[f][plate & 31], c = b * (1 << MANY) - half_, z = c & 65535;
+      const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][((c >> 16) * 7 + plate * 11) & 1023]) & 65535;
+      if ((z <= left2_ + 64) & (d <= TALL + 16)) { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), end = t, v0 = v, left = clip((WANE - d) >> 1, t, DEEP - 1); break; }
+      if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (14 + MANY)) + 1, side = 1;
       else t += (((d - TALL) * s.inv[0]) >> 14) + 1, side = 0;
       if (t >= out) plate--, out += s.inv[2] * 2, t = out - ((THICK * s.inv[2]) >> 15) + 1, side = 2;
     } while (t < end);
   }
-  id_[o] = hit, far_[o] = end & (DEEP - 1), into_[o] = v0;
+  id_[o] = hit, far_[o] = left, into_[o] = v0;
 }
 // Between two LEDs that meet the same side of the same plate every LED does.
 static inline void fill(int32_t o, int32_t n) {
@@ -204,19 +204,20 @@ static void paint(int32_t y, int32_t o) {
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k1 = k_[0], bend = k1 < 32768 ? (k1 * 15728) >> 15 : 15728 + (((k1 - 32768) * 10240) >> 12);  // how far the plates are bent, 65536 to the way to the next
-  const int32_t gone = 65536 - k_[1], slit = gone < 2622 ? gone * 3 : 7866 + (((gone - 2622) * 10500) >> 14);  // and how much of a needle's room is gap
+  const int32_t k1 = k_[0], bend = k1 < 32768 ? (k1 * 24000) >> 15 : 24000 + (((k1 - 32768) * 8192) >> 12);  // how far the plates are bent, 65536 to the way to the next
+  const int32_t gone = 65536 - k_[1], slit = gone < 2731 ? gone * 5 : 13655 + (((gone - 2731) * 7200) >> 14);  // and how much of a needle's room is gap
   half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
-  int32_t live = 0;
-  for (int32_t i = 0; i < PULSES; i++) if (age_[i] < DEEP * 2) live = PULSES;
-  for (int32_t f = 0; f < 2; f++) for (int32_t n = 0; n < STEPS; n++) {  // what comes back from every depth, with the pulses on their way down
+  bool live = false;
+  for (int32_t i = 0; i < PULSES; i++) live |= age_[i] < 8192;
+  if (live || stale_) for (int32_t f = 0; f < 2; f++) for (int32_t n = 0; n < STEPS; n++) {  // what comes back from every depth, with the pulses on their way down. It stays as it was while there are none
     uint32_t c = tone_[f][n];
     int32_t lit = 0;
-    for (int32_t i = 0; i < live; i++) if (age_[i] < DEEP * 2) lit = most(lit, ((PULSE - mag(n * 32 + 16 - age_[i])) * loud_[i]) >> 10);
-    if (lit > 0) c = mix(c, HOT[f], (least(lit, 256) * (DEEP * 3 - n * 32)) >> 14);
+    for (int32_t i = 0; i < PULSES; i++) if (age_[i] < 8192) lit = most(lit, ((PULSE - mag(n * 32 + 16 - age_[i])) * loud_[i]) >> 10);
+    if (lit > 0) c = mix(c, HOT[f], (least(lit, 256) * (12288 - n * 32)) >> 14);
     for (int32_t w = 0; w < 3; w++) ink_[f * 4 + w][n] = mix(0, c, 256 - (((256 - SIDE[w]) * least(n, 24) * 43) >> 10));
     ink_[f * 4 + 3][n] = c;
   }
+  stale_ = live;
   for (int32_t f = 0; f < 2; f++) {
     Stack& s = stack_[f];
     for (int32_t i = 0; i < 3; i++) {
@@ -227,7 +228,7 @@ void draw() {
     s.ex = along_[f][0] * 2;
     s.edge = 16777216 / ((PER[2] * flat_[f]) >> 14);
     const int32_t a = swung(6 + f), c = swung(8 + f);
-    for (int32_t i = 0; i < 150; i++) bow_[f][i] = (((bend >> 2) * ((27525 * sine(a + i * 490) + 10486 * sine(i * 939 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
+    for (int32_t i = 0; i < 76; i++) bow_[f][i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
   many_[0] = many_[1] = 0;
   for (int32_t y = 0; y <= H; y += 2) {
