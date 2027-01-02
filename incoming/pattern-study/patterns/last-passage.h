@@ -46,7 +46,7 @@ constexpr int32_t GLIDE = 136;
 // How fast each partial sways, 2^32 to a round in a tick, and how far, 64 to an LED. The first moves all of the string alike and the second tips it.
 constexpr uint32_t SWAY[MODES] = {17448304, 22817013, 46976204, 65766686, 83214991, 99321118}; constexpr int32_t FAR[MODES] = {1664, 2944, 1408, 896, 576, 448};
 // How much of each partial there is with K1 down, and what K1 and its square add, 4096 to one.
-constexpr int32_t BENT[MODES][3] = {{3600, 1100, -1600}, {5400, -1700, -1700}, {0, 9800, -3400}, {0, 2500, 7100}, {0, 0, 10000}, {0, -2500, 10500}};
+constexpr int32_t BENT[MODES][3] = {{3600, 1100, -1600}, {5400, -1700, -1700}, {0, 9800, -3400}, {0, 2500, 7100}, {0, 2000, 6000}, {0, 500, 4500}};
 // A pluck rings faster than the string sways. How hard each partial is pulled back and how much it loses in a tick, 4096 to one.
 constexpr int32_t SPRING[MODES] = {36, 40, 150, 340, 620, 980}, DRAG[MODES] = {500, 560, 600, 660, 740, 820};
 // How much of each partial there is in a bulge, 4096 to an LED, and how it is pulled out tick by tick, 256 to all of it.
@@ -120,16 +120,20 @@ static void pluck(int32_t at, int32_t size) {  // at from 0 to 65536 down the st
   for (int32_t m = 0; m < MODES; m++) push_[m] = ((BUMP[m] * cosine(m * (at >> 1))) >> 14) * size;
   pull_ = PULLS;
 }
+static int32_t ripple() {  // K1, and it is ahead of the hand on the way up to the middle, since a nearly straight string shows a bend less
+  const int32_t k = k_[0] >> 4, d = most(0, 2048 - k);
+  return k + (((((k * d) >> 12) * d) >> 12) * 282 >> 6);
+}
 static void bend(int32_t i) {  // what K1 makes of one moment of the string
-  const int32_t k1 = k_[0] >> 4, sq = (k1 * k1) >> 12;
+  const int32_t k1 = ripple(), sq = (k1 * k1) >> 12;
   for (int32_t m = 0; m < MODES; m++) bent_[i][m] = (int16_t)((raw_[i][m] * (BENT[m][0] + ((BENT[m][1] * k1 + BENT[m][2] * sq) >> 12))) >> 12);
 }
 static inline int32_t quick(int32_t k) { return (k * (8192 - k)) >> 12; }  // most in the first clicks
 static void rows() {  // where along the string each row of the panel looks, what it sways about there, and how freely, 4096 to all of it. The knobs work on all of the past at once, so nothing has to wait for the string
-  const int32_t k1 = quick(k_[0] >> 4), k3 = k_[2] >> 4, k4 = k_[3] >> 4;
+  const int32_t k1 = quick(ripple()), k3 = k_[2] >> 4, k4 = k_[3] >> 4;
   // The lengths straighten and part first, and lean over by about as much with every click, all the way up. The pin in the middle takes hold first, and the other two go on to the end.
   const int32_t flat = quick(k3), lean = (k3 * (4096 + ((k3 * ((k3 * 4096) >> 12)) >> 12))) >> 12, far = (k4 * (1434 + ((k4 * 2662) >> 12))) >> 12;
-  const int32_t firm[PINS] = {(k4 * 29) >> 5, (quick(quick(k4)) * 29) >> 5, (k4 * 29) >> 5}, drawn[PINS] = {far, quick(k4), far};
+  const int32_t firm[PINS] = {(k4 * 29) >> 5, (quick(quick(k4)) * 29) >> 5, (k4 * 29) >> 5}, drawn[PINS] = {far, quick(quick(k4)), far};
   for (int32_t y = 0, c = 0; y < H; y++) {
     if (y >= CUTS[c + 1]) c++;
     const int32_t at = y * 256 + 128, mid = (CUTS[c] + CUTS[c + 1]) * 128, to = at + (((mid - at) * flat) >> 12);

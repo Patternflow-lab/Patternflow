@@ -37,7 +37,7 @@ const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const SWAY = [17448304, 22817013, 46976204, 65766686, 83214991, 99321118], FAR = [1664, 2944, 1408, 896, 576, 448]; // how fast each partial sways, 2^32 to a round in a tick, and how far, 64 to an LED. The first moves all of the string alike and the second tips it
-const BENT = [[3600, 1100, -1600], [5400, -1700, -1700], [0, 9800, -3400], [0, 2500, 7100], [0, 0, 10000], [0, -2500, 10500]]; // how much of each partial there is with K1 down, and what K1 and its square add, 4096 to one
+const BENT = [[3600, 1100, -1600], [5400, -1700, -1700], [0, 9800, -3400], [0, 2500, 7100], [0, 2000, 6000], [0, 500, 4500]]; // how much of each partial there is with K1 down, and what K1 and its square add, 4096 to one
 const SPRING = [36, 40, 150, 340, 620, 980], DRAG = [500, 560, 600, 660, 740, 820]; // a pluck rings faster than the string sways. How hard each partial is pulled back and how much it loses in a tick, 4096 to one
 const BUMP = [1230, 2370, 2050, 1500, 900, 500], PULL = [5, 13, 21, 28, 32, 33, 32, 28, 24, 18, 13, 9]; // how much of each partial there is in a bulge, 4096 to an LED, and how it is pulled out tick by tick, 256 to all of it
 const WAIT = [96, 96], ENDS = [6554, 52429], STRONG = [20, 16]; // how long until it is plucked again, at least and up to so much more, how far down the string, 65536 to all of it, and by how many LEDs
@@ -93,14 +93,18 @@ function pluck(s, at, size) { // at from 0 to 65536 down the string, and size in
   for (let m = 0; m < MODES; m++) s.push[m] = ((BUMP[m] * cosine(m * (at >> 1))) >> 14) * size;
   s.pull = PULL.length;
 }
+function ripple(s) { // K1, and it is ahead of the hand on the way up to the middle, since a nearly straight string shows a bend less
+  const k = s.k[0] >> 4, d = max(0, 2048 - k);
+  return k + (((((k * d) >> 12) * d) >> 12) * 282 >> 6);
+}
 function bend(s, i) { // what K1 makes of one moment of the string
-  const k1 = s.k[0] >> 4, sq = (k1 * k1) >> 12;
+  const k1 = ripple(s), sq = (k1 * k1) >> 12;
   for (let m = 0; m < MODES; m++) s.bent[i * MODES + m] = (s.raw[i * MODES + m] * (BENT[m][0] + ((BENT[m][1] * k1 + BENT[m][2] * sq) >> 12))) >> 12;
 }
 function rows(s) { // where along the string each row of the panel looks, what it sways about there, and how freely, 4096 to all of it. The knobs work on all of the past at once, so nothing has to wait for the string
-  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(s.k[0] >> 4), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4; // most in the first clicks
+  const quick = (k) => (k * (8192 - k)) >> 12, k1 = quick(ripple(s)), k3 = s.k[2] >> 4, k4 = s.k[3] >> 4; // most in the first clicks
   const flat = quick(k3), lean = (k3 * (4096 + ((k3 * ((k3 * 4096) >> 12)) >> 12))) >> 12, far = (k4 * (1434 + ((k4 * 2662) >> 12))) >> 12; // the lengths straighten and part first, and lean over by about as much with every click, all the way up
-  const firm = [k4, quick(quick(k4)), k4].map((k) => (k * 29) >> 5), drawn = [far, quick(k4), far]; // the pin in the middle takes hold first, and the other two go on to the end
+  const firm = [k4, quick(quick(k4)), k4].map((k) => (k * 29) >> 5), drawn = [far, quick(quick(k4)), far]; // the pin in the middle takes hold first, and the other two go on to the end
   for (let y = 0, c = 0; y < H; y++) {
     if (y >= CUTS[c + 1]) c++;
     const at = y * 256 + 128, mid = (CUTS[c] + CUTS[c + 1]) * 128, to = at + (((mid - at) * flat) >> 12);
