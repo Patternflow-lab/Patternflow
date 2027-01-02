@@ -46,7 +46,7 @@ constexpr int32_t RUSH[3] = {224, 4096, 6};
 // How many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more.
 constexpr int32_t CALM[3] = {6, 12, 12};
 // A ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is.
-constexpr int32_t WAVES = 3, SPREAD = 260, RISE = 70, LAST = 380, REST = 900, SHINE = 244;
+constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 120, LAST = 430, REST = 900, SHINE = 244;
 // How far from the middle the lace is pushed up, 64 to an LED, how much wider the middle gets, 16384 to as wide again, and how much of that is kept for the end of the turn.
 constexpr int32_t BALL = 3712, SWOLLEN[2] = {27525, 4915};
 // Where the combed strokes part and close.
@@ -98,6 +98,11 @@ static inline int32_t longer(int32_t x, int32_t y) {  // how long the way x, y i
   x = mag(x), y = mag(y);
   const int32_t a = most(x, y), b = least(x, y);
   return a ? a + ((b * b / a * 106) >> 8) : 0;
+}
+static int32_t root(int32_t n) {  // the whole part of the square root of n, up to 65536
+  int32_t r = 0;
+  for (int32_t b = 256; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
+  return r;
 }
 static uint32_t mix(uint32_t a, uint32_t b, int32_t f) {  // two colours, 256 to all of the second
   const uint32_t t = (uint32_t)f, k = 256u - t;
@@ -163,8 +168,8 @@ void update(float dt, const InputFrame& input) {
     at_[i] = !on_ || mag(d) < 128 ? to : at_[i] + d * ms / (ms + 40);
   }
   on_ = 1;
-  const int32_t k2 = at_[1], of = (k2 >> 2) & 16383;  // seven and a half rounds at the bottom, thirty in the middle and 120 up here
-  glow_ = ((1920 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
+  const int32_t k2 = at_[1], of = (k2 >> 3) & 16383;  // seven and a half rounds at the bottom, thirty in the middle and 120 up here
+  glow_ = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   life_ = clip(glow_ >> 8, OLD[0], OLD[1]);
   for (int32_t i = 0; i < WAVES; i++) if (wt_[i] >= 0) wt_[i] = wt_[i] + ms > 1000 ? -1 : wt_[i] + ms;
   rest_ = least(rest_ + ms, REST);
@@ -197,7 +202,8 @@ static int32_t ring(int32_t x, int32_t y) {  // how hot the rings have made what
     if (wt_[i] < 0) continue;
     const int32_t t = wt_[i] - longer(x - wx_[i], y - wy_[i]) * 16 / SPREAD;
     if (t <= 0 || t >= LAST) continue;
-    hot = most(hot, (ws_[i] * (t < RISE ? t * 256 / RISE : (LAST - t) * 256 / (LAST - RISE))) >> 8);
+    const int32_t g = t < RISE ? (RISE - t) * 256 / RISE : (LAST - t) * 256 / (LAST - RISE);
+    hot = most(hot, (ws_[i] * (t < RISE ? 256 - ((g * g) >> 8) : g)) >> 8);
   }
   return hot;
 }
@@ -233,7 +239,7 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   const int32_t len = a < 256 || !beyond_ ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8), across = (i + j) & 1, u = clip(comb3_ - (255 - c0) * 6, 0, 16384);  // the hottest turn first
   int32_t ux = across ? 0 : len, uy = across ? len : 0;
   if (u) {
-    const int32_t way = (across ? 16384 : 0) + ((comb_[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
+    const int32_t way = (across ? 16384 : 0) + ((comb_[j * NX + i] * ((u * (20480 - (u >> 2))) >> 14)) >> 7);
     ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
   }
   scale_ = 16384, px_ = x - ux, py_ = y - uy;
@@ -249,12 +255,12 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
   beyond_ = k1 > 0;
-  const int32_t open = (beyond_ ? k1 : 65536 + k1) >> 2, shut = 16384 - open;
-  near_ = beyond_ ? 256 - ((((shut * shut) >> 14) * shut) >> 20) : (open * (24576 - (open >> 1))) >> 20;
+  const int32_t open = (beyond_ ? k1 : 65536 + k1) >> 2;
+  near_ = root(open * 4);
   past_ = beyond_ ? (near_ * open) >> 14 : (near_ * near_ * near_) >> 16;  // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
-  const int32_t halo = (most(at_[1] - 98304, 0) * 9) >> 13;  // how much of a stick's heat the LEDs beside it get, 256 to all of it
+  const int32_t halo = (root(most(at_[1] - 131072, 0) >> 1) * 190) >> 8;  // how much of a stick's heat the LEDs beside it get, 256 to all of it
   more_ = k4 * SWOLLEN[0] / (16384 - ((k4 * SWOLLEN[1]) >> 14)), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, and one over that and one
   comb3_ = (at_[2] * 70) >> 8, swell_ = k4, running_ = false;
   for (int32_t i = 0; i < WAVES; i++) running_ |= wt_[i] >= 0;

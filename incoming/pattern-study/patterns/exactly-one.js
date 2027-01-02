@@ -37,7 +37,7 @@ const LOW = [-1, 0, 0, 0.06], HIGH = [1, 4, 1, 1];
 const NONE = 255, OLD = [14, 44]; // a spot that never had a stick, and how old one gets before its place is free again, at least and at most
 const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in a 1024th of a second: always so much, and so much shared by all the ends and six more
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
-const WAVES = 3, SPREAD = 260, RISE = 70, LAST = 380, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is
+const WAVES = 3, SPREAD = 215, RISE = 120, LAST = 430, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is
 const BALL = 3712, SWOLLEN = [27525, 4915]; // how far from the middle the lace is pushed up, 64 to an LED, how much wider the middle gets, 16384 to as wide again, and how much of that is kept for the end of the turn
 const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed strokes part and close
 const MORE = 260; // how far past its neighbour half a stick goes
@@ -87,6 +87,11 @@ function long(x, y) { // how long the way x, y is, to one in seventy
   const a = max(abs(x), abs(y)), b = min(abs(x), abs(y));
   return a ? a + ((div(b * b, a) * 106) >> 8) : 0;
 }
+function root(n) { // the whole part of the square root of n, up to 65536
+  let r = 0;
+  for (let b = 256; b; b >>= 1) if ((r + b) * (r + b) <= n) r += b;
+  return r;
+}
 function mix(a, b, f) { // two colours, 256 to all of the second
   const m = (n) => (((a >>> n) & 255) * (256 - f) + ((b >>> n) & 255) * f) >> 8;
   return m(16) * 65536 + m(8) * 256 + m(0);
@@ -132,8 +137,8 @@ export function update(dt, input, params) {
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
   s.on = 1;
-  const k2 = at[1], of = (k2 >> 2) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here
-  s.glow = ((1920 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
+  const k2 = at[1], of = (k2 >> 3) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here
+  s.glow = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   s.life = clip(s.glow >> 8, OLD[0], OLD[1]);
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) s.wt[i] = s.wt[i] + ms > 1000 ? -1 : s.wt[i] + ms;
   s.rest = min(s.rest + ms, REST);
@@ -154,10 +159,10 @@ export function update(dt, input, params) {
 export function draw(display, params) {
   const s = params.st, { at, age, old, comb, key, glow } = s;
   const k1 = at[0], k3 = (at[2] * 70) >> 8, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
-  const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2, shut = 16384 - open;
-  const near = beyond ? 256 - ((((shut * shut) >> 14) * shut) >> 20) : (open * (24576 - (open >> 1))) >> 20, past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2;
+  const near = root(open * 4), past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
-  const halo = (max(at[1] - 98304, 0) * 9) >> 13; // how much of a stick's heat the LEDs beside it get, 256 to all of it
+  const halo = (root(max(at[1] - 131072, 0) >> 1) * 190) >> 8; // how much of a stick's heat the LEDs beside it get, 256 to all of it
   const more = div(k4 * SWOLLEN[0], 16384 - ((k4 * SWOLLEN[1]) >> 14)), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, and one over that and one
   let struck = false;
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) struck = true;
@@ -172,7 +177,7 @@ export function draw(display, params) {
     for (let i = 0; i < WAVES; i++) {
       const t = s.wt[i] - div(long(x - s.wx[i], y - s.wy[i]) * 16, SPREAD);
       if (s.wt[i] < 0 || t <= 0 || t >= LAST) continue;
-      const u = t < RISE ? div(t * 256, RISE) : div((LAST - t) * 256, LAST - RISE);
+      const g = t < RISE ? div((RISE - t) * 256, RISE) : div((LAST - t) * 256, LAST - RISE), u = t < RISE ? 256 - ((g * g) >> 8) : g;
       hot = max(hot, (s.ws[i] * u) >> 8);
     }
     return hot;
@@ -205,7 +210,7 @@ export function draw(display, params) {
     let ux = across ? 0 : len, uy = across ? len : 0;
     const u = clip(k3 - (255 - c0) * 6, 0, 16384); // the hottest turn first
     if (u) {
-      const way = (across ? 16384 : 0) + ((comb[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
+      const way = (across ? 16384 : 0) + ((comb[j * NX + i] * ((u * (20480 - (u >> 2))) >> 14)) >> 7);
       ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
     }
     scale = 16384, px = x - ux, py = y - uy;
