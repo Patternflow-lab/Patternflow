@@ -126,7 +126,7 @@ import { boardShadows } from "./boardShadows";
 import { Path, Tube } from "./cable";
 import { buildView, detailFor } from "./details";
 import { buildFocus } from "./focus";
-import { ease, fall, glide, grow, land, latch, past, press, reach, rock, scatter, setDown, shake, sway, swing, windUp } from "./motion";
+import { ease, glide, grow, land, latch, past, press, reach, rock, scatter, setDown, shake, sway, swing, windUp } from "./motion";
 import {
   BACK_HINGE,
   BACK_OPEN_ANGLE,
@@ -279,6 +279,9 @@ const CUT_DARK_MS = 170;
 
 /** Before it takes the device over, the stage builds its shaders only while the camera is slower than this, world units a second (the opening's own sway is a quarter of it). */
 const WARM_STILL = 1.2;
+
+/** The reader's "reduce motion" setting. The list is live, so it is asked for once and not again every frame. */
+const lessMotion = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
 /** The print's layer, model units (0.2 mm). */
 const LAYER = 0.02;
@@ -446,6 +449,28 @@ function placeCentre(c: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion): R
 function setRigid(o: THREE.Object3D, r: Rigid) {
   o.quaternion.copy(r.q);
   o.position.copy(r.T);
+}
+
+// The frame loop writes every joint, screw, washer and nut every frame, and
+// for as long as a step holds its end it writes the same numbers. A buffer
+// goes to the GPU only when its numbers differ from the ones last sent: a
+// held step sends nothing, and the stage can rest on it (look/rest.ts).
+const sent = new WeakMap<THREE.BufferAttribute, Float32Array>();
+function send(attr: THREE.BufferAttribute) {
+  const now = attr.array as Float32Array;
+  let was = sent.get(attr);
+  if (!was) {
+    // Nothing sent yet: NaN is equal to nothing, so the first comparison differs.
+    was = new Float32Array(now.length).fill(NaN);
+    sent.set(attr, was);
+  }
+  for (let i = 0; i < now.length; i++) {
+    if (now[i] !== was[i]) {
+      was.set(now);
+      attr.needsUpdate = true;
+      return;
+    }
+  }
 }
 
 /**
@@ -1556,7 +1581,7 @@ export default function BuildStage() {
     if (B < 0) B = sid === "next" ? BEATS.length - 1 : 0;
     const now = performance.now();
     const c = clock.current;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = lessMotion?.matches ?? false;
     if (onPage) {
       // Take the chosen step directly, even if the last movement never
       // finished. Previous shows where the last step left the board.
@@ -1779,6 +1804,7 @@ export default function BuildStage() {
     // the iron (look/materials.ts solderMaterial: its heat is in its
     // surface, not in a glow).
     let ironTip: THREE.Vector3 | null = null;
+    let ironSize = 1;
     {
       const m = tmp.m;
       const heat = kit.jointHeat.array as Float32Array;
@@ -1799,8 +1825,8 @@ export default function BuildStage() {
         kit.joints.setMatrixAt(i, m);
         heat[i] = 1 - glide((age - 0.1) / 0.9);
       });
-      kit.joints.instanceMatrix.needsUpdate = true;
-      kit.jointHeat.needsUpdate = true;
+      send(kit.joints.instanceMatrix);
+      send(kit.jointHeat);
       kit.joints.visible = boardOn;
       for (const round of kit.rounds) {
         const lead = 0.36 / round.secs;
@@ -1821,8 +1847,18 @@ export default function BuildStage() {
         // Lifted between pads by how far apart they are; in before the first, out after the last.
         const hop = Math.sin(Math.PI * go) * b.hop;
         const coming = 1 - span(t, round.from - lead, round.from, reach);
-        const leaving = span(t, round.to + dwell, round.to + dwell + lead, fall);
+        // Away at once, and slower the further it has got. It left slowly at
+        // first (fall), and the board is turned back 0.1 to 0.4 s after the
+        // last joint: on all four rounds the board went over with the tip
+        // still on its pad.
+        const leaving = span(t, round.to + dwell, round.to + dwell + lead, ease);
         ironTip.addScaledVector(IRON_AXIS, hop + (coming + leaving) * 4.4);
+        // It comes into the picture from nothing, as a part does (motion.ts
+        // grow), and goes out of it the same way: it was put there at full
+        // size, 44 mm off its pad, and taken away in mid-air.
+        const from = round.from - lead;
+        const gone = round.to + dwell + lead;
+        ironSize = span(t, from, from + lead * 0.35, ease) * (1 - span(t, gone - lead * 0.7, gone, glide));
       }
     }
     if (buildDetail) ironTip = null;
@@ -1831,8 +1867,11 @@ export default function BuildStage() {
       kit.iron.visible = true;
       kit.iron.position.set(-5.3, MAT_TOP + 0.36, 34);
       kit.iron.quaternion.copy(qx(-Math.PI / 2));
+      // Lying on the mat at its own size, whatever a round of soldering left it at.
+      kit.iron.scale.setScalar(1);
     } else if (ironTip) {
       kit.iron.position.copy(ironTip);
+      kit.iron.scale.setScalar(Math.max(0.001, ironSize));
       kit.iron.quaternion.setFromUnitVectors(Y, IRON_AXIS);
       buildFocus.on = true;
       buildFocus.size = 0.06;
@@ -2328,8 +2367,8 @@ export default function BuildStage() {
         kit.screws.setMatrixAt(k, m);
         kit.screwSlots.setMatrixAt(k, m);
       });
-      kit.screws.instanceMatrix.needsUpdate = true;
-      kit.screwSlots.instanceMatrix.needsUpdate = true;
+      send(kit.screws.instanceMatrix);
+      send(kit.screwSlots.instanceMatrix);
     }
 
     // ── washers and nuts on the encoder bushings ────────────────────────────
@@ -2390,8 +2429,8 @@ export default function BuildStage() {
           }
         }
       }
-      kit.washers.instanceMatrix.needsUpdate = true;
-      kit.nuts.instanceMatrix.needsUpdate = true;
+      send(kit.washers.instanceMatrix);
+      send(kit.nuts.instanceMatrix);
     }
 
     // ── the power bank, the plug, the J4 lead ───────────────────────────────
@@ -2706,14 +2745,14 @@ export default function BuildStage() {
       const pos = kit.dash.geometry.getAttribute("position") as THREE.BufferAttribute;
       pos.setXYZ(0, j3Plus.x, j3Plus.y, j3Plus.z - 0.9);
       pos.setXYZ(1, j4Plus.x, j4Plus.y, j4Plus.z - 0.9);
-      pos.needsUpdate = true;
+      send(pos);
       // The dashes' distances along it, written in place. (computeLineDistances
       // makes a new attribute every call, and three a new buffer for each one
       // it draws — one a frame for as long as the line was on screen, and one
       // more on every visit, none of them ever let go.)
       const along = kit.dash.geometry.getAttribute("lineDistance") as THREE.BufferAttribute;
       along.setX(1, Math.hypot(j4Plus.x - j3Plus.x, j4Plus.y - j3Plus.y, j4Plus.z - j3Plus.z));
-      along.needsUpdate = true;
+      send(along);
       const lm = kit.dash.material as THREE.LineDashedMaterial;
       lm.opacity += ((plusOn ? 1 : 0) - lm.opacity) * Math.min(1, dt * 6);
       kit.dash.visible = lm.opacity > 0.01;
