@@ -26,7 +26,7 @@
 //
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them. The glass is as hot as the lace at first and cools as it sets. Up here the whole panel is a window and its rose has gone through violet to the blue of ice
+// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them. The glass is as hot as the lace at first and cools as it sets, through violet and blue. Up here the whole panel is a window, as green as sea ice
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 const W = 64, H = 128, NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192; // the sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel
@@ -41,7 +41,7 @@ const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; 
 const BALL = [448, 3008], SWOLLEN = 96; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
-const INK = [[0, 0, 0], [36, 0x080024, 0x000824], [87, 0x480054, 0x001c5a], [138, 0xc4004e, 0x0054b4], [189, 0xff3668, 0x00a8e8], [230, 0xffc4c4, 0xa0ecff], [255, 0xfffcf6, 0xf4feff]]; // how hot, and the light of a stick and of cold glass at that
+const INK = [[0, 0, 0, 0], [36, 0x080024, 0x080028, 0x001428], [87, 0x480054, 0x1c0060, 0x00405c], [138, 0xc4004e, 0x3414b4, 0x008ca4], [189, 0xff3668, 0x5a48ff, 0x00dcd0], [230, 0xffc4c4, 0xccc4ff, 0xa8fff0], [255, 0xfffcf6, 0xfaf8ff, 0xf8fffc]]; // how hot, and the light of a stick, of glass that has half cooled and of cold glass at that
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
 const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
@@ -52,13 +52,13 @@ export function setup(params) {
     age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE),
     ends: new Uint16Array(ENDS), count: 0, next: new Uint16Array(ENDS), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
     wx: new Int32Array(WAVES), wy: new Int32Array(WAVES), wt: new Int32Array(WAVES).fill(-1), ws: new Int32Array(WAVES), wave: 0, rest: REST,
-    tone: new Uint32Array(256), ice: new Uint32Array(256), glass: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129),
+    tone: new Uint32Array(256), along: new Uint16Array(256), glass: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129),
     rows: new Uint8Array(W * 5), pane: new Uint8Array(W * H).fill(255), wait: 0,
   };
   for (let i = 0, j = 1; i < 256; i++) {
     while (i > INK[j][0]) j++;
-    const [a, from, old] = INK[j - 1], [b, into, cold] = INK[j], part = div((i - a) * 256, b - a);
-    s.tone[i] = mix(from, into, part), s.ice[i] = mix(old, cold, part);
+    const a = INK[j - 1][0], part = s.along[i] = div((i - a) * 256, INK[j][0] - a);
+    s.tone[i] = mix(INK[j - 1][1], INK[j][1], part);
   }
   const down = deal(s, 25), o = (Y0 - 12 + down) * NX + X0 - 5 + deal(s, 11);
   s.age[o] = 0, s.ends[0] = o, s.count = 1;
@@ -122,8 +122,8 @@ export function update(dt, input, params) {
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
   s.on = 1, s.wait = min(s.wait + ms, 1000);
-  const k2 = at[1], of = (k2 >> 3) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here
-  s.glow = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
+  const k2 = at[1], of = (k2 >> 3) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here. The way to the middle is quickest at the start, and from there on it goes by the same part of itself
+  s.glow = k2 < 131072 ? 1920 + ((k2 * 45) >> 10) + ((((((of * (16384 - of)) >> 14) * (16384 - of)) >> 14) * 4390) >> 14) : ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   s.life = clip(s.glow >> 8, OLD[0], OLD[1]);
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) s.wt[i] = s.wt[i] + ms > 1000 ? -1 : s.wt[i] + ms;
   s.rest = min(s.rest + ms, REST);
@@ -230,7 +230,8 @@ export function draw(display, params) {
       stick(i, j, a * 256 + f, a ? 256 : f);
     }
   }
-  const edge = k3 ? ((k3 * 136) >> 9) + 128 : 0, rise = min(s.wait * 2, 255), thin = 256 - (shut >> 2); // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
+  const gone = k3 - (((((k3 * k3) >> 15) * (32768 - k3)) >> 15) * 5 >> 3); // how far the turn has come. Panes come out of the corners last and there is little of them there, so it holds back on the way and has some left for the end
+  const edge = k3 ? ((gone * 136) >> 9) + 128 : 0, rise = min(s.wait * 2, 255), thin = 256 - (shut >> 2); // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
   s.wait = 0;
   const widen = (y) => { // the warmest of the five LEDs about each in a row
     for (let x = 0, to = ((y + 5) % 5) * W, o = y * W; x < W; x++, to++, o++) {
@@ -241,8 +242,11 @@ export function draw(display, params) {
   };
   if (edge) for (let y = -2; y < 2; y++) widen(y);
   else pane.fill(255);
-  const set = clip((((k3 >> 7) - 64) * 342) >> 8, 0, 256); // how far the glass has cooled, 256 to ice. It stays as hot as the lace for a quarter of the turn
-  for (let i = 0; edge && i < 256; i++) s.glass[i] = mix(s.tone[i], s.ice[i], set);
+  const half = clip((((k3 >> 7) - 64) * 683) >> 8, 0, 256), cold = clip((((k3 >> 7) - 160) * 683) >> 8, 0, 256); // The glass stays as hot as the lace for a quarter of the turn, is violet at five eighths of it and green at the end
+  for (let i = 1, j = 0, from = 0, into = 0; edge && i < 256; i++) {
+    while (i > INK[j][0]) j++, from = into, into = mix(mix(INK[j][1], INK[j][2], half), INK[j][3], cold);
+    s.glass[i] = mix(from, into, s.along[i]);
+  }
   for (let o = 0, y = 0; y < H; y++) {
     if (edge) widen(y + 2);
     for (let x = 0; x < W; x++, o++) {

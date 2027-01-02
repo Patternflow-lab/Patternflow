@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them. The glass is as hot as the lace at first and cools as it sets. Up here the whole panel is a window and its rose has gone through violet to the blue of ice
+// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them. The glass is as hot as the lace at first and cools as it sets, through violet and blue. Up here the whole panel is a window, as green as sea ice
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -59,8 +59,8 @@ constexpr int32_t SOFT = 500;
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
 constexpr int32_t ENDS = 768;
-struct Stop { int32_t at; uint32_t c, ice; };  // how hot, and the light of a stick and of cold glass at that
-constexpr Stop INK[7] = {{0, 0, 0}, {36, 0x080024, 0x000824}, {87, 0x480054, 0x001c5a}, {138, 0xc4004e, 0x0054b4}, {189, 0xff3668, 0x00a8e8}, {230, 0xffc4c4, 0xa0ecff}, {255, 0xfffcf6, 0xf4feff}};
+struct Stop { int32_t at; uint32_t c, half, cold; };  // how hot, and the light of a stick, of glass that has half cooled and of cold glass at that
+constexpr Stop INK[7] = {{0, 0, 0, 0}, {36, 0x080024, 0x080028, 0x001428}, {87, 0x480054, 0x1c0060, 0x00405c}, {138, 0xc4004e, 0x3414b4, 0x008ca4}, {189, 0xff3668, 0x5a48ff, 0x00dcd0}, {230, 0xffc4c4, 0xccc4ff, 0xa8fff0}, {255, 0xfffcf6, 0xfaf8ff, 0xf8fffc}};
 
 float stretchK = 0.0f, glowK = 2.0f, glassK = 0.0f, swellK = 0.06f;  // where the Lab opens them
 
@@ -69,7 +69,8 @@ static uint32_t seed_;
 static uint8_t age_[SPOTS_ALL], old_[SPOTS_ALL];  // how many rounds ago a stick was laid, and how old the one was that it took the place of
 static uint16_t ends_[ENDS], next_[ENDS];
 static int32_t wx_[WAVES], wy_[WAVES], wt_[WAVES], ws_[WAVES], rest_;
-static uint32_t tone_[256], ice_[256], glass_[256];
+static uint32_t tone_[256], glass_[256];
+static uint16_t along_[256];
 static uint16_t ease_[65];  // how bright so many 64ths of an LED's worth of a stick are, 256 to a whole one
 constexpr int32_t WIDE = W + 2;  // a line may run half over the rim, so there is one LED more on every side
 static uint8_t key_[WIDE * (H + 2)];  // how warm an LED is
@@ -138,7 +139,7 @@ void setup() {
   for (int32_t i = 0, j = 1; i < 256; i++) {
     while (i > INK[j].at) j++;
     const int32_t part = (i - INK[j - 1].at) * 256 / (INK[j].at - INK[j - 1].at);
-    tone_[i] = mix(INK[j - 1].c, INK[j].c, part), ice_[i] = mix(INK[j - 1].ice, INK[j].ice, part);
+    tone_[i] = mix(INK[j - 1].c, INK[j].c, part), along_[i] = (uint16_t)part;
   }
   memset(age_, NONE, sizeof age_), memset(old_, NONE, sizeof old_);
   memset(pane_, 255, sizeof(pane_));
@@ -159,8 +160,8 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   wait_ = least(wait_ + ms, 1000);
-  const int32_t k2 = at_[1], of = (k2 >> 3) & 16383;  // seven and a half rounds at the bottom, thirty in the middle and 120 up here
-  glow_ = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
+  const int32_t k2 = at_[1], of = (k2 >> 3) & 16383;  // seven and a half rounds at the bottom, thirty in the middle and 120 up here. The way to the middle is quickest at the start, and from there on it goes by the same part of itself
+  glow_ = k2 < 131072 ? 1920 + ((k2 * 45) >> 10) + ((((((of * (16384 - of)) >> 14) * (16384 - of)) >> 14) * 4390) >> 14) : ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   life_ = clip(glow_ >> 8, OLD[0], OLD[1]);
   for (int32_t i = 0; i < WAVES; i++) if (wt_[i] >= 0) wt_[i] = wt_[i] + ms > 1000 ? -1 : wt_[i] + ms;
   rest_ = least(rest_ + ms, REST);
@@ -321,12 +322,17 @@ void draw() {
   }
   memset(key_, 0, WIDE), memset(key_ + (H + 1) * WIDE, 0, WIDE);  // what was drawn just outside the panel lights nothing in it
   for (int32_t y = 1; y <= H; y++) key_[y * WIDE] = key_[y * WIDE + W + 1] = 0;
-  const int32_t edge = k3 ? ((k3 * 136) >> 9) + 128 : 0, rise = least(wait_ * 2, 255), thin = 256 - (shut >> 2);  // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
+  const int32_t gone = k3 - ((((((k3 * k3) >> 15) * (32768 - k3)) >> 15) * 5) >> 3);  // how far the turn has come. Panes come out of the corners last and there is little of them there, so it holds back on the way and has some left for the end
+  const int32_t edge = k3 ? ((gone * 136) >> 9) + 128 : 0, rise = least(wait_ * 2, 255), thin = 256 - (shut >> 2);  // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
   wait_ = 0;
   if (edge) for (int32_t y = -2; y < 2; y++) widen(y);
   else memset(pane_, 255, sizeof(pane_));
-  const int32_t set = clip((((k3 >> 7) - 64) * 342) >> 8, 0, 256);  // how far the glass has cooled, 256 to ice. It stays as hot as the lace for a quarter of the turn
-  for (int32_t i = 0; edge && i < 256; i++) glass_[i] = mix(tone_[i], ice_[i], set);
+  const int32_t half = clip((((k3 >> 7) - 64) * 683) >> 8, 0, 256), cold = clip((((k3 >> 7) - 160) * 683) >> 8, 0, 256);  // The glass stays as hot as the lace for a quarter of the turn, is violet at five eighths of it and green at the end
+  uint32_t from = 0, into = 0;
+  for (int32_t i = 1, j = 0; edge && i < 256; i++) {
+    while (i > INK[j].at) j++, from = into, into = mix(mix(INK[j].c, INK[j].half, half), INK[j].cold, cold);
+    glass_[i] = mix(from, into, along_[i]);
+  }
   uint8_t* pane = pane_;
   for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) {
     if (edge) widen(y + 2);
