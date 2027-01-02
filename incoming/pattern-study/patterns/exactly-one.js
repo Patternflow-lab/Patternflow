@@ -45,7 +45,7 @@ const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
 const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
-const COMB = [14000, 4000, 15000]; // where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them
+const COMB = [18000, 218]; // where K3 has drawn in all of the lace, and how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
@@ -169,11 +169,11 @@ export function draw(display, params) {
     const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0;
     return [beyond, near, near - fall, clip(near - fall, 0, 256)];
   };
-  const sets = [k3 < COMB[0] ? reach((wide * (16384 - div(k3 * 16384, COMB[0]))) >> 14) : 0, k3 > COMB[1] ? reach(min((wide * (((k3 - COMB[1]) * COMB[2]) >> 14)) >> 14, 32768)) : 0]; // as K3 goes up it is drawn in along the square ones and runs out along the combed
+  const sets = [k3 < COMB[0] ? reach((wide * (16384 - div(k3 * 16384, COMB[0]))) >> 14) : 0, k3 ? reach(((wide + ((min(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14) : 0]; // as K3 goes up it is drawn in along the square ones and runs out along the combed
   let beyond, near, past, dark;
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
-  const even = min(max(k4, max(k3 - COMB[1], 0)) >> 2, 256);
+  const even = min(max(k4, k3) >> 2, 256);
   for (let i = 0; i <= 64; i++) ease[i] = i * 4 + (((256 - ((64 - i) ** 3 >> 10) - i * 4) * even) >> 8); // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   const more = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
   let struck = false;

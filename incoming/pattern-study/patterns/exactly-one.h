@@ -57,8 +57,8 @@ constexpr int32_t MORE = 260;
 constexpr int32_t GATHER = 216;
 // How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
 constexpr int32_t SOFT = 500;
-// Where K3 has drawn in all of the lace, where the combed sticks start, and how fast the light runs out along them.
-constexpr int32_t COMB[3] = {14000, 4000, 15000};
+// Where K3 has drawn in all of the lace, and how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far.
+constexpr int32_t COMB[2] = {18000, 218};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -297,11 +297,11 @@ void draw() {
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
   sets_[0].on = sets_[1].on = false;  // as K3 goes up it is drawn in along the square ones and runs out along the combed
   if (k3 < COMB[0]) sets_[0] = reach((wide * (16384 - k3 * 16384 / COMB[0])) >> 14);
-  if (k3 > COMB[1]) sets_[1] = reach(least((wide * (((k3 - COMB[1]) * COMB[2]) >> 14)) >> 14, 32768));
+  if (k3) sets_[1] = reach(((wide + ((least(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14);
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
-  const int32_t even = least(most(k4, most(k3 - COMB[1], 0)) >> 2, 256);
+  const int32_t even = least(most(k4, k3) >> 2, 256);
   for (int32_t i = 0; i <= 64; i++) ease_[i] = (uint16_t)(i * 4 + (((256 - ((64 - i) * (64 - i) * (64 - i) >> 10) - i * 4) * even) >> 8));  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next
   more_ = root(k4 * 4) * SWOLLEN, ball_ = BALL[0] + ((k4 * BALL[1]) >> 14), flat_ = 268435456 / (16384 + more_);  // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
   swell_ = k4, running_ = false;
