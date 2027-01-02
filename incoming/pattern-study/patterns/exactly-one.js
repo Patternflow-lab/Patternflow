@@ -161,7 +161,7 @@ export function draw(display, params) {
   const s = params.st, { at, age, old, comb, ease, key, glow } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const beyond = k1 > 0, open = (beyond ? k1 : 65536 + k1) >> 2;
-  const near = open ? DARK + ((root(open * 4) * (256 - DARK)) >> 8) : 0, past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
+  const near = open ? DARK + ((root(min(open * (beyond ? 10 : 4), 65536)) * (256 - DARK)) >> 8) : 0, past = beyond ? (near * open) >> 14 : (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
   const combed = k3 ? DARK + ((root(min((k3 * 205) >> 6, 65536)) * (256 - DARK)) >> 8) : 0, square = (32768 - k3) >> 7; // how bright the combed sticks and the square ones are, 256 to all of it
