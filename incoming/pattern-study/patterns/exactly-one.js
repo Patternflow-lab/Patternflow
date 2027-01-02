@@ -21,12 +21,12 @@
 // Round:   834
 // ===============================
 // @matrix 64x128
-// @knobs Stretch=-1..1, Glow=0..4, Comb=0..1, Swell=0.06..1
+// @knobs Stretch=-1..1, Glow=0..4, Fold=0..1, Swell=0.06..1
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 //
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Comb. How much of the lace has been combed. It opens down here, where the sticks stand square to each other. On the way up the same sticks come up out of the dark turned about their middles, each running on into the next like hair, along curves that part and close round two spots. It begins in the middle and spreads to the top and the bottom, and the lace sinks away beneath it. Halfway one shows through the other. Up here all of it is hair
+// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up the whole of it slides sideways, up and down and sideways again, in three long waves of which each takes along what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 const W = 64, H = 128, NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192; // the sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel
@@ -39,33 +39,28 @@ const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
 const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
 const BALL = [448, 3008], SWOLLEN = 96; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
-const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed strokes part and close
+const FOLDS = [[576, 13, 9000], [640, 16, 20000], [576, 11, 40000]]; // the long waves, across, up and down and across again: how far each takes the lace at most, 64 to an LED, how much of its turn lies between two places so far apart, 65536 to all of it, and where in it the middle is
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
 const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
-const COMB = [2048, 10240, 218]; // how far from the middle the comb sets in, 64 to an LED, how far it is from where it starts on the lace to where it is done with it, and how much further the light gets along a stick that has been combed, 256 for twice as far
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
   const n = NX * NY, s = params.st = {
     at: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE), comb: new Int8Array(n),
+    age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE),
     ends: new Uint16Array(ENDS), count: 0, next: new Uint16Array(ENDS), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
     wx: new Int32Array(WAVES), wy: new Int32Array(WAVES), wt: new Int32Array(WAVES).fill(-1), ws: new Int32Array(WAVES), wave: 0, rest: REST,
-    tone: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129),
+    tone: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129), sines: new Int16Array(1024),
   };
   for (let i = 0, j = 1; i < 256; i++) {
     while (i > INK[j][0]) j++;
     const [a, from] = INK[j - 1], [b, into] = INK[j];
     s.tone[i] = mix(from, into, div((i - a) * 256, b - a));
   }
-  for (let j = 0, o = 0; j < NY; j++) for (let i = 0; i < NX; i++, o++) { // the shortest way round from how a stick lies to how it is combed. A stick has no head, so half a turn is none
-    const x = (i - X0) * SP, y = (j - Y0) * SP;
-    const way = ((angle(x - SPOTS[0][0], y - SPOTS[0][1]) - angle(x - SPOTS[1][0], y - SPOTS[1][1])) >> 1) + WAY - ((i + j) & 1 ? 16384 : 0);
-    s.comb[o] = (((way + 16384) & 32767) >> 7) - 128;
-  }
+  for (let i = 0; i < 1024; i++) s.sines[i] = sine(i * 64);
   const down = deal(s, 25), o = (Y0 - 12 + down) * NX + X0 - 5 + deal(s, 11);
   s.age[o] = 0, s.ends[0] = o, s.count = 1;
 }
@@ -79,13 +74,6 @@ function sine(t) { // 65536 to a turn, 16384 to one
   if (t & 16384) x = 16384 - x;
   const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
   return t & 32768 ? -r : r;
-}
-function angle(x, y) { // 65536 to a turn
-  const ax = abs(x), ay = abs(y), r = div(min(ax, ay) * 16384, max(ax, ay, 1));
-  let a = (r * (8192 + ((2847 * (16384 - r)) >> 14))) >> 14;
-  if (ay > ax) a = 16384 - a;
-  if (x < 0) a = 32768 - a;
-  return y < 0 ? 65536 - a : a;
 }
 function long(x, y) { // how long the way x, y is, to one in seventy
   const a = max(abs(x), abs(y)), b = min(abs(x), abs(y));
@@ -161,11 +149,12 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { at, age, old, comb, ease, key, glow, wider } = s;
+  const s = params.st, { at, age, old, ease, key, glow, wider, sines } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const wide = (65536 + k1) >> 2, shut = max(16384 - wide, 0) >> 6, gather = (shut * shut * GATHER) >> 16; // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn. How much of what it lacks to white heat one gets as it is drawn in
-  const drawn = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 17)) * ((H * 32 + COMB[1] - COMB[0]) >> 3)) >> 12), long_ = (min(wide, 32768 - wide) * COMB[2]) >> 8; // how far out the comb has been drawn, a quarter as fast again at first and a quarter slower at the end, and how much further the light gets along what it has passed, half of it while it passes and half by the end of the turn
-  let beyond, near, past, dark;
+  const fold = FOLDS.map((w) => (k3 * w[0]) >> 15), extra = (k3 * 3 + 32767) >> 15; // how far the waves take the lace, and how many sticks more that brings in over the rim
+  const beyond = wide > 16384, fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? wide - 16384 : wide;
+  const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past = near - fall, dark = clip(past, 0, 256); // how bright a stick is next to its middle or past its neighbour, and at its end, 256 and over to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
   const even = min(max(k4, k3 >> 1) >> 2, 256);
@@ -194,7 +183,12 @@ export function draw(display, params) {
     }
     return hot;
   };
-  const swell = () => { // where that is seen with the lace pushed up in the middle, and how close together the lines lie there, 16384 for not at all
+  const bend = () => { // where that is seen with the lace in its waves and pushed up in the middle, and how close together the lines lie there, 16384 for not at all
+    if (k3) {
+      px += (sines[((py * FOLDS[0][1] + FOLDS[0][2]) >> 6) & 1023] * fold[0]) >> 14;
+      py += (sines[((px * FOLDS[1][1] + FOLDS[1][2]) >> 6) & 1023] * fold[1]) >> 14;
+      px += (sines[((py * FOLDS[2][1] + FOLDS[2][2]) >> 6) & 1023] * fold[2]) >> 14;
+    }
     press = 16384;
     if (!k4) return;
     const q = (long(px, py) * reached) >> 16;
@@ -229,29 +223,20 @@ export function draw(display, params) {
   const stick = (i, j, a, part) => {
     const c0 = 255 - ((a * cool) >> 16), across = (i + j) & 1, was = a >> 8;
     const x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
-    const turn = clip(div((drawn - clip(abs(y), COMB[0], H * 32)) * 256, COMB[1]), 0, 256); // how far the comb has got with this one
-    for (let set = turn > 255 ? 1 : 0; set <= (turn ? 1 : 0); set++) { // under the comb a stick goes out as it lies in the lace, and comes up twice as fast as it is combed
-      const far = set ? wide + ((long_ * (turn + (k3 >> 7))) >> 9) : wide, fall = (((beyond = far > 16384) ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far; // how far the light has run along this one
-      near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past = near - fall, dark = clip(past, 0, 256); // how bright it is next to its middle or past its neighbour, and at its end, 256 and over to all of it
-      const len = a < 256 || !beyond ? (SP * part) >> 8 : SP + ((MORE * min(a - 256, 256)) >> 8);
-      const born = set ? min(a >> 2, 256) : a > 255 ? 256 : beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8), lit = (born * (set ? DARK + (((256 - DARK) * min(turn, 128)) >> 7) : 256 - turn)) >> 8; // where the sticks are points a new one comes up slowly. A combed one takes four rounds, as it starts from no other's end
-      let ux = across ? 0 : len, uy = across ? len : 0;
-      if (set) {
-        const way = (across ? 16384 : 0) + comb[j * NX + i] * 128;
-        ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
-      }
-      const warm = struck && was < 160 ? min(160 - was, 128) : 0, heat = warm ? (ring(x - ux, y - uy) * warm) >> 7 : 0, hotter = warm ? (ring(x + ux, y + uy) * warm) >> 7 : 0; // at its two ends
-      if (c0 + (cool >> 8) <= 0 && !heat && !hotter) continue;
-      px = x - ux, py = y - uy;
-      swell();
-      const ax = px, ay = py, p0 = press;
-      px = x + ux, py = y + uy;
-      swell();
-      stroke(2048 + ax, 4096 + ay, 2048 + px, 4096 + py, len, (min(112 + (((p0 + press) * 80) >> 14), 256) * lit) >> 8, c0, (heat + hotter) >> 1, hotter - heat);
-    }
+    const len = a < 256 || !beyond ? (SP * part) >> 8 : SP + ((MORE * min(a - 256, 256)) >> 8);
+    const lit = a > 255 || beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8); // where the sticks are points a new one comes up slowly
+    const ux = across ? 0 : len, uy = across ? len : 0;
+    const warm = struck && was < 160 ? min(160 - was, 128) : 0, heat = warm ? (ring(x - ux, y - uy) * warm) >> 7 : 0, hotter = warm ? (ring(x + ux, y + uy) * warm) >> 7 : 0; // at its two ends
+    if (c0 + (cool >> 8) <= 0 && !heat && !hotter) return;
+    px = x - ux, py = y - uy;
+    bend();
+    const ax = px, ay = py, p0 = press;
+    px = x + ux, py = y + uy;
+    bend();
+    stroke(2048 + ax, 4096 + ay, 2048 + px, 4096 + py, len, (min(112 + (((p0 + press) * 80) >> 14), 256) * lit) >> 8, c0, (heat + hotter) >> 1, hotter - heat);
   };
-  for (let j = Y0 - 23; j <= Y0 + 23; j++) {
-    for (let i = X0 - 13; i <= X0 + 13; i++) {
+  for (let j = Y0 - 23 - extra; j <= Y0 + 23 + extra; j++) {
+    for (let i = X0 - 13 - extra; i <= X0 + 13 + extra; i++) {
       const o = j * NX + i, a = age[o];
       if (a === NONE) continue;
       if (!a && old[o] < NONE) stick(i, j, old[o] * 256 + f, 256);
