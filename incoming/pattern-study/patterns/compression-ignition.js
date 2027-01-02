@@ -18,12 +18,13 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719];
 const GLIDE = 136;
-const SIDE = 19661, UNEVEN = [-45000, 90000], TILT = [3750, 4590], TINT = [40, 60]; // one wall in so many runs the other way; how much more gas is on its one side; how far it leans; how much paler
+const SIDE = 19661, UNEVEN = [-45000, 90000], TILT = [3750, 4590], TINT = [70, 110]; // one wall in so many runs the other way; how much more gas is on its one side; how far it leans; how much paler
+const OPENS = [0, 5000, 16000, 29000];
 const SPRING = 262, DRAG = 72; // 
 const SHARE = 62500; // how much of the panel a burning room would take
 const WAIT = [126, 90], RISE = [70, 20], COOL = 4066; // ticks
-const REST = 360, PRESS = 190, FLAME = 420, LOUD = 16000, REACH = 126; // light
-const INK = (globalThis.RAMP || [0x2a0648, 0xa01058, 0xff4038, 0xffa048, 0xfff4c0]).map((c) => [c >> 16, (c >> 8) & 255, c & 255]);
+const REST = 360, PRESS = 190, FLAME = [680, 340], LOUD = 16000, REACH = 126; // light
+const INK = [0x04323c, 0x1a8c80, 0x98dcb0, 0xffe0a8, 0xff8c78].map((c) => [c >> 16, (c >> 8) & 255, c & 255]);
 
 export function setup(params) {
   const s = params.st = {
@@ -81,16 +82,19 @@ function lg(s, n) { // how often one has to be doubled to make n, 65536 to once
 const upto = (x) => (x = clip(x, 0, 4096), (((x * x) >> 12) * (12288 - 2 * x)) >> 12); // from 0 to 4096 without a corner
 
 function share(s, k1) { // how much gas there is in every room. A new one begins with none, flat against a wall
-  const depth = 4096 + (k1 >> 2);
-  for (let d = 0; d < DEEP; d++) s.open[d] = upto(depth - d * 4096);
+  s.open[0] = 4096;
+  for (let d = 1; d < DEEP; d++) {
+    const x = clip(div((k1 - OPENS[d - 1]) * 115, 1024), 0, 4096);
+    s.open[d] = d > 1 ? upto(x) : (x * (8192 - x)) >> 12;
+  }
   for (let l = 0; l < ROOMS; l++) {
     let n = 4096, t = 0;
     for (let d = 0, i = 1; d < DEEP; d++) {
       const r = (l >> (DEEP - 1 - d)) & 1, a = s.open[d];
       n = r ? (n * a) >> 12 : (n * two(s, (s.more[i] >> 4) * a >> 8)) >> 14;
-      t += ((r ? -1 : 1) * s.tint[i] * a) >> 12, i = i * 2 + r;
+      t += d ? r * s.tint[i] : (r ? -1 : 1) * s.tint[i], i = i * 2 + r;
     }
-    s.gas[l] = n, s.pale[l] = t;
+    s.gas[l] = n, s.pale[l] = div(t * 300, 300 + abs(t));
   }
   s.all = sums(s, (l) => s.gas[l]);
   for (let i = 1; i < ROOMS; i++) s.rest[i] = s.sum[i] ? floor((s.sum[i * 2] * 1048576) / s.sum[i]) : 1048576;
@@ -138,14 +142,15 @@ function tick(s) {
 function build(s) {
   const [k1, k2, k3, k4] = s.k, give = 5000 + (((k2 >> 2) * 60000) >> 14), { box } = s; // 65536
   box[4] = 0, box[5] = 0, box[6] = W * 256, box[7] = H * 256;
-  const lean = ((k3 >> 1) * (54000 - (k3 * 21232 >> 16))) >> 15, slow = two(s, -262144 + k4 * 5 - 50000); // ticks an half LED, 256 to one
+  const lean = ((k3 >> 1) * (54000 - (k3 * 21232 >> 16))) >> 15, slow = two(s, -196608 + 32768 - 29491 + ((k4 * 75) >> 4)); // ticks an half LED, 256 to one
   for (let i = 1; i < ROOMS; i++) {
     const a = s.was[i] + (((s.at[i] - s.was[i]) * s.late) >> 4), p = clip(s.rest[i] + floor((a * give) / 65536), 0, 1048576), d = s.down[i], j = i * 4, u = i * 8;
     const lo = box[j + d], hi = box[j + 2 + d], m = lo + (((hi - lo) * (p >> 6)) >> 14);
     for (let n = 0; n < 4; n++) box[u + n] = box[u + 4 + n] = box[j + n];
     box[u + 2 + d] = m, box[u + 4 + d] = m;
     const t = (s.tilt[i] * (lean >> 2)) >> 14, ca = cosine(t), sa = sine(t), px = d ? (box[j] + box[j + 2]) >> 1 : m, py = d ? m : (box[j + 1] + box[j + 3]) >> 1;
-    s.a[i] = d ? sa : ca, s.b[i] = d ? ca : -sa, shut = 4096 - s.open[31 - clz32(i)];
+    s.a[i] = d ? sa : ca, s.b[i] = d ? ca : -sa;
+    const shut = 4096 - s.open[31 - clz32(i)];
     s.c[i] = -((s.a[i] * px + s.b[i] * py) >> 7) - floor(((shut * shut) >> 12) * lean * 24 / 64); // with the walls aslant a new one comes in from outside
     for (let n = 0, g = i * SPAN_D, o = i * PAST, loud = (give * LOUD) >> 16; n < SPAN_D; n++) { // what the wall has sent out, by how far off it is now
       const b = min((PAST - 2) * 256, ((n * slow) >> 7) + (16 - s.late) * 16), q = b >> 8, f = b & 255, x = s.past[o + ((s.head - q) & (PAST - 1))], y = s.past[o + ((s.head - q - 1) & (PAST - 1))];
@@ -157,7 +162,7 @@ function build(s) {
   for (let l = 0; l < ROOMS; l++) {
     const j = (ROOMS + l) * 4, v = max(1024, ((box[j + 2] - box[j]) >> 2) * ((box[j + 3] - box[j + 1]) >> 2)); // 4096 to an LED
     s.tight[l] = (lg(s, max(1, s.gas[l])) - lg(s, max(1, s.all)) + 25 * 65536 - lg(s, v)) >> 8; // 256 to twice as close
-    s.light[l] = REST + s.pale[l] + ((s.tight[l] * PRESS) >> 8) + ((min(4096, flame[l]) * FLAME) >> 12);
+    s.light[l] = REST + s.pale[l] + ((s.tight[l] * PRESS) >> 8) + ((min(4096, flame[l]) * ((FLAME[0] - ((give >> 2) * FLAME[1] >> 14))) >> 12));
   }
 }
 
@@ -188,7 +193,7 @@ export function draw(display, params) {
       for (let d = 0; d < DEEP; d++) {
         if (!open[d]) { i *= 2; continue; }
         const e = row[i] + a[i] * (2 * x + 1), g = glow[i * SPAN_D + (abs(e) >> 14)];
-        if (abs(e) < near) near = abs(e), by = i;
+        if (!by && abs(e) < 16384) near = abs(e), by = i;
         i = e < 0 ? (v -= g, i * 2) : (v += g, i * 2 + 1);
       }
       let t = ink[clip((light[i - ROOMS] + v + 640) >> 1, 0, 1279)];
