@@ -20,7 +20,7 @@
 // Round:   833
 // ===============================
 // @matrix 64x128
-// @knobs Press=-1..1, Slab=0..3, Clear=0..1, Crowd=0.06..1
+// @knobs Press=-1..3, Slab=0..3, Clear=0..1, Crowd=0.06..1
 // Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens halfway. Up here they are pressed together and all that is left is thin bright slits
@@ -33,14 +33,14 @@ const TX = 72 * 65536, TY = 136 * 65536; // the room they are in, 65536 to an LE
 const { max, min, abs, floor, imul, trunc, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
-const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 65536 / 3, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
+const LOW = [-1, 0, 0, 0.06], SPAN = [16384, 65536 / 3, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
 const HOLD = 110000; // how hard a body can be pressed before it gives way
 const RIDGE = 640; // how wide the ridge is between two sides of a body, 256 to an LED
-const RUN = 24, LAST = 1100, FULL = 1000, SHOVE = 200000, UP = 200; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
+const RUN = 44, LAST = 520, FULL = 1000, SHOVE = 450000, UP = 120; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
 const FAST = 280000; // the fastest a body goes, 17 LEDs a second, and its ends hardly turn faster
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const FAR = 3584; // from how far off they still draw each other in, 256 to an LED
-const REACH = [256, 136, 72, 80]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
+const REACH = [256, 118, 145, 80]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
 const INK = [
   [[0, 0], [205, 0x240e00], [410, 0x783200], [614, 0xf07806], [819, 0xffcd5a], [1024, 0xfffae1]],
   [[0, 0], [205, 0x000a28], [410, 0x002878], [614, 0x0a78e6], [819, 0x6ed2ff], [1024, 0xf0fcff]],
@@ -78,8 +78,8 @@ export function setup(params) {
   };
   for (let i = 0; i < 3; i++) s.stir[i] = deal(s, 65536) * 65536;
   for (let i = 0; i < N; i++) { // they begin spread out over the room
-    const big = i < BIG, c = i % 3, r = floor(i / 3);
-    const x = big ? (c * 2 + (r & 1)) * 786432 + deal(s, 65536) * 8 : deal(s, 72) * 65536, y = big ? r * 2228224 + deal(s, 65536) * 12 : deal(s, 136) * 65536;
+    const big = i < BIG, c = i & 1, r = i >> 1;
+    const x = big ? (c * 2 + (r & 1)) * 1179648 + deal(s, 65536) * 10 : deal(s, 72) * 65536, y = big ? r * 1782579 + deal(s, 65536) * 10 : deal(s, 136) * 65536;
     s.b.push({
       x: x % TX, y: y % TY, vx: 0, vy: 0, a: deal(s, 65536) * 65536, w: 0, // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
       size: big ? (i % 4 ? 2500 + deal(s, 2000) : 3800 + deal(s, 900)) : 1400 + deal(s, 1000), long: big ? 13000 + deal(s, i % 4 ? 52536 : 26000) : 46000 + deal(s, 26000), // how big it is, 256 to an LED, and how long it is beside the others
@@ -102,19 +102,20 @@ export function setup(params) {
 
 function shape(s) { // what K1, K2 and K4 make of each body
   const [k1, k2, , k4] = s.k;
-  const room = k1 < 32768 ? 42000 + ((k1 * 23536) >> 15) : 65536 + (((k1 - 32768) * 14000) >> 15);
-  const less = max(0, 32768 - k1), firm = max(0, k1 - 32768), thin = max(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12); // the first clicks of K4 do the most
+  const less = k1 < 16384 ? (16384 - k1) * 2 : 0, past = k1 > 16384 ? div((k1 - 16384) * 2, 3) : 0, firm = past + ((((past * (32768 - past)) >> 15) * 3) >> 2); // the clicks round where it opens do the most
+  const room = 65536 + ((firm * 12500 - less * 34036) >> 15);
+  const thin = max(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12); // the first clicks of K4 do the most
   const reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - div(51200, reach);
   if (reach !== s.reach) { // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
     s.reach = reach;
     for (let i = 0, e = 65535; i <= reach; i++) s.glow[i] = e, e = (e * fade) >> 14;
     for (let i = 0, last = s.glow[reach]; i <= reach; i++) s.glow[i] = (s.glow[i] - last) >> 4;
   }
-  s.gain = 256 + (some >> 8); // and the less far it gets the brighter it is
+  s.gain = 256 + (some >> 8) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
   const even = k2 >> 2, long = ((((even * even) >> 14) * even) >> 14) * 36, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
   for (let i = 0; i < N; i++) {
-    const b = s.b[i], big = i < BIG, much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 5700) * 7, 0, 65536); // with K4 up the big ones are smaller, and the small ones come one after another
+    const b = s.b[i], big = i < BIG, much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - max(0, i - BIG - 2) * 7200) * 10, 0, 65536); // with K4 up the big ones are smaller, and the small ones come one after another
     b.much = big ? 4096 : much >> 4;
     let r = imul(b.size, (40632 + ((b.full * 24904) >>> 16)) >> 2) >> 14; // filled or not
     r = imul(r, room >> 4) >> 12, r = imul(r, much >> 4) >> 12;
@@ -185,15 +186,15 @@ function step(s, t) {
   s.stir[0] += 18000 * t, s.stir[1] += 23000 * t, s.stir[2] += 27000 * t;
   for (let i = 0; i < N; i++) {
     const b = s.b[i], m = max(300, (b.A * b.B) >> 12), A = b.A >> 4, B = b.B >> 4, turn = max(8, div(m * (((A * A + B * B) >> 8) * 2 + 20), 1333)); // how heavy it is, and how hard to turn
-    b.vx += div(clip(b.fx, -900000, 900000) * t * 17, m) + ((sine(floor(b.y / 136) + (s.stir[0] >>> 16)) * 220) >> 14) * t;
-    b.vy += div(clip(b.fy, -900000, 900000) * t * 17, m) + ((sine(floor(b.x / 72) + (s.stir[1] >>> 16)) * 220) >> 14) * t;
-    b.w += (div(clip(b.tq, -700000, 700000) * t, turn) * 163) >> 6;
+    b.vx += div(clip(b.fx, -900000, 900000) * t * 68, m) + ((sine(floor(b.y / 136) + (s.stir[0] >>> 16)) * 1100) >> 14) * t;
+    b.vy += div(clip(b.fy, -900000, 900000) * t * 68, m) + ((sine(floor(b.x / 72) + (s.stir[1] >>> 16)) * 1100) >> 14) * t;
+    b.w += (div(clip(b.tq, -700000, 700000) * t, turn) * 652) >> 6;
     for (const o of s.waves) if (o.age < LAST) { // what a tap passes is shoved away from it
       const x = (wrap(b.x - o.x * 256, TX) >> 8), y = (wrap(b.y - o.y * 256, TY) >> 8), off = max(256, root(x * x + y * y)), past = o.age * RUN;
       if (off <= past && off > past - t * RUN) b.vx += div(x * 256, off) * ((SHOVE >> 8) * o.loud >> 8), b.vy += div(y * 256, off) * ((SHOVE >> 8) * o.loud >> 8);
     }
     const most = div(2000000000, b.A + 500);
-    b.vx = clip(b.vx - (((b.vx >> 8) * t * 13) >> 5), -FAST, FAST), b.vy = clip(b.vy - (((b.vy >> 8) * t * 13) >> 5), -FAST, FAST), b.w = clip(b.w - (((b.w >> 8) * t * 13) >> 5), -most, most);
+    b.vx = clip(b.vx - (((b.vx >> 8) * t * 64) >> 5), -FAST, FAST), b.vy = clip(b.vy - (((b.vy >> 8) * t * 64) >> 5), -FAST, FAST), b.w = clip(b.w - (((b.w >> 8) * t * 64) >> 5), -most, most);
     b.x += (b.vx * t) >> 8, b.y += (b.vy * t) >> 8, b.a = (b.a + b.w * t) >>> 0;
     if (b.x < 0) b.x += TX; else if (b.x >= TX) b.x -= TX;
     if (b.y < 0) b.y += TY; else if (b.y >= TY) b.y -= TY;
@@ -219,7 +220,7 @@ export function update(dt, input, params) {
   s.on = 1, s.calm = min(FULL, s.calm + t);
   if (input && input.btnPressed && input.btnPressed[3]) {
     const o = s.waves[s.next];
-    o.age = 0, o.x = s.spotx, o.y = s.spoty, o.loud = div(256 * s.calm, FULL), s.next = (s.next + 1) & 3, s.calm = 0;
+    o.age = 0, o.x = s.spotx, o.y = s.spoty, o.loud = div(s.calm * s.calm, FULL * FULL >> 8), s.next = (s.next + 1) & 3, s.calm = 0;
   }
   shape(s);
   for (; t > 0; t -= 35) step(s, min(t, 35));

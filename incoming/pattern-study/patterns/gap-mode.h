@@ -42,13 +42,13 @@ constexpr int32_t W = FRAME_W, H = FRAME_H, BIG = 10, SMALL = 10, N = BIG + SMAL
 // The room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel.
 constexpr int32_t TX = 72 * 65536, TY = 136 * 65536;
 // Where the four knobs start, and what takes each from there to 65536.
-constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}; constexpr float SPAN[4] = {32768.0f, 65536.0f / 3.0f, 65536.0f, 69719.0f};
+constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, 0.06f}; constexpr float SPAN[4] = {16384.0f, 65536.0f / 3.0f, 65536.0f, 69719.0f};
 // How hard a body can be pressed before it gives way.
 constexpr int32_t HOLD = 110000;
 // How wide the ridge is between two sides of a body, 256 to an LED.
 constexpr int32_t RIDGE = 640;
 // How fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up.
-constexpr int32_t RUN = 24, LAST = 1100, FULL = 1000, SHOVE = 200000, UP = 200, WAVES = 4;
+constexpr int32_t RUN = 44, LAST = 520, FULL = 1000, SHOVE = 450000, UP = 120, WAVES = 4;
 // The fastest a body goes, 17 LEDs a second, and its ends hardly turn faster.
 constexpr int32_t FAST = 280000;
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
@@ -56,7 +56,7 @@ constexpr int32_t GLIDE = 136;
 // From how far off they still draw each other in, 256 to an LED.
 constexpr int32_t FAR_ = 3584;
 // How many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it.
-constexpr int32_t REACH[4] = {256, 136, 72, 80};
+constexpr int32_t REACH[4] = {256, 118, 145, 80};
 // The two lamps, from dark to as bright as they get, 1024 to all.
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[2][6] = {
@@ -123,8 +123,9 @@ static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
 
 static void shape() {  // what K1, K2 and K4 make of each body
   const int32_t k1 = k_[0], k2 = k_[1], k4 = k_[3];
-  const int32_t room = k1 < 32768 ? 42000 + ((k1 * 23536) >> 15) : 65536 + (((k1 - 32768) * 14000) >> 15);
-  const int32_t less = most(0, 32768 - k1), firm = most(0, k1 - 32768), thin = most(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12);  // the first clicks of K4 do the most
+  const int32_t less = k1 < 16384 ? (16384 - k1) * 2 : 0, past = k1 > 16384 ? (k1 - 16384) * 2 / 3 : 0, firm = past + ((((past * (32768 - past)) >> 15) * 3) >> 2);  // the clicks round where it opens do the most
+  const int32_t room = 65536 + ((firm * 12500 - less * 34036) >> 15);
+  const int32_t thin = most(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12);  // the first clicks of K4 do the most
   const int32_t reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - 51200 / reach;
   if (reach != reach_) {  // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
     reach_ = reach;
@@ -132,13 +133,13 @@ static void shape() {  // what K1, K2 and K4 make of each body
     for (int32_t i = 0; i < reach; i++) last = (last * fade) >> 14;
     for (int32_t i = 0, e = 65535; i <= reach; i++) glow_[i] = (int16_t)((e - last) >> 4), e = (e * fade) >> 14;
   }
-  gain_ = 256 + (some >> 8);  // and the less far it gets the brighter it is
+  gain_ = 256 + (some >> 8) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
   const int32_t even = k2 >> 2, len = ((((even * even) >> 14) * even) >> 14) * 36, edge = most(3900, 65536 - ((k2 * 3) >> 1));  // how far they are drawn out, and how round their corners are
   for (int32_t i = 0; i < N; i++) {
     Body& b = b_[i];
     const bool big = i < BIG;
-    const int32_t much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - (i - BIG) * 5700) * 7, 0, 65536);  // with K4 up the big ones are smaller, and the small ones come one after another
+    const int32_t much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - most(0, i - BIG - 2) * 7200) * 10, 0, 65536);  // with K4 up the big ones are smaller, and the small ones come one after another
     b.much = big ? 4096 : much >> 4;
     int32_t r = (b.size * ((40632 + ((b.full * 24904) >> 16)) >> 2)) >> 14;  // filled or not
     r = (r * (room >> 4)) >> 12, r = (r * (much >> 4)) >> 12;
@@ -229,15 +230,15 @@ static void step(int32_t t) {
   for (int32_t i = 0; i < N; i++) {
     Body& b = b_[i];
     const int32_t m = most(300, (b.A * b.B) >> 12), A = b.A >> 4, B = b.B >> 4, turn = most(8, m * (((A * A + B * B) >> 8) * 2 + 20) / 1333);  // how heavy it is, and how hard to turn
-    b.vx += clip(b.fx, -900000, 900000) * t * 17 / m + ((sine((uint32_t)(b.y / 136) + (stir_[0] >> 16)) * 220) >> 14) * t;
-    b.vy += clip(b.fy, -900000, 900000) * t * 17 / m + ((sine((uint32_t)(b.x / 72) + (stir_[1] >> 16)) * 220) >> 14) * t;
-    b.w += (clip(b.tq, -700000, 700000) * t / turn * 163) >> 6;
+    b.vx += clip(b.fx, -900000, 900000) * t * 68 / m + ((sine((uint32_t)(b.y / 136) + (stir_[0] >> 16)) * 1100) >> 14) * t;
+    b.vy += clip(b.fy, -900000, 900000) * t * 68 / m + ((sine((uint32_t)(b.x / 72) + (stir_[1] >> 16)) * 1100) >> 14) * t;
+    b.w += (clip(b.tq, -700000, 700000) * t / turn * 652) >> 6;
     for (const Wave& o : waves_) if (o.age < LAST) {  // what a tap passes is shoved away from it
       const int32_t x = wrap(b.x - o.x * 256, TX) >> 8, y = wrap(b.y - o.y * 256, TY) >> 8, away = most(256, root((uint32_t)(x * x) + (uint32_t)(y * y))), past = o.age * RUN;
       if (away <= past && away > past - t * RUN) b.vx += x * 256 / away * ((SHOVE >> 8) * o.loud >> 8), b.vy += y * 256 / away * ((SHOVE >> 8) * o.loud >> 8);
     }
     const int32_t top = 2000000000 / (b.A + 500);
-    b.vx = clip(b.vx - (((b.vx >> 8) * t * 13) >> 5), -FAST, FAST), b.vy = clip(b.vy - (((b.vy >> 8) * t * 13) >> 5), -FAST, FAST), b.w = clip(b.w - (((b.w >> 8) * t * 13) >> 5), -top, top);
+    b.vx = clip(b.vx - (((b.vx >> 8) * t * 64) >> 5), -FAST, FAST), b.vy = clip(b.vy - (((b.vy >> 8) * t * 64) >> 5), -FAST, FAST), b.w = clip(b.w - (((b.w >> 8) * t * 64) >> 5), -top, top);
     b.x += (b.vx * t) >> 8, b.y += (b.vy * t) >> 8, b.a += (uint32_t)b.w * (uint32_t)t;
     if (b.x < 0) b.x += TX; else if (b.x >= TX) b.x -= TX;
     if (b.y < 0) b.y += TY; else if (b.y >= TY) b.y -= TY;
@@ -256,7 +257,7 @@ void setup() {
     roots_[i] = (uint16_t)(r < 65535u ? r : 65535u), backs_[i] = (uint16_t)(i ? 2147483648u / roots_[i] : 65535u);
   }
   seed_ = esp_random();
-  constexpr int32_t OPEN[4] = {32768, 43691, 0, 0};
+  constexpr int32_t OPEN[4] = {16384, 43691, 0, 0};
   for (int32_t i = 0; i < 4; i++) k_[i] = to_[i] = OPEN[i], left_[i] = 0;
   on_ = part_ = next_ = spotx_ = spoty_ = reach_ = 0, calm_ = FULL;
   for (Wave& o : waves_) o.age = LAST, o.x = o.y = o.loud = o.now = 0;
@@ -264,9 +265,9 @@ void setup() {
   for (int32_t i = 0; i < N; i++) {  // they begin spread out over the room
     Body& b = b_[i];
     const bool big = i < BIG;
-    const int32_t c = i % 3, r = i / 3;
-    b.x = big ? (c * 2 + (r & 1)) * 786432 : 0, b.x = (b.x + (big ? deal(65536) * 8 : deal(72) * 65536)) % TX;
-    b.y = big ? r * 2228224 : 0, b.y = (b.y + (big ? deal(65536) * 12 : deal(136) * 65536)) % TY;
+    const int32_t c = i & 1, r = i >> 1;
+    b.x = big ? (c * 2 + (r & 1)) * 1179648 : 0, b.x = (b.x + (big ? deal(65536) * 10 : deal(72) * 65536)) % TX;
+    b.y = big ? r * 1782579 : 0, b.y = (b.y + (big ? deal(65536) * 10 : deal(136) * 65536)) % TY;
     b.a = (uint32_t)deal(65536) * 65536u, b.vx = b.vy = b.w = 0;
     b.size = !big ? 1400 + deal(1000) : i % 4 ? 2500 + deal(2000) : 3800 + deal(900);
     b.long_ = big ? 13000 + deal(i % 4 ? 52536 : 26000) : 46000 + deal(26000);
@@ -301,7 +302,7 @@ void update(float dt, const InputFrame& input) {
   on_ = 1, calm_ = least(FULL, calm_ + t);
   if (input.btnPressed[3]) {
     Wave& o = waves_[next_];
-    o.age = 0, o.x = spotx_, o.y = spoty_, o.loud = 256 * calm_ / FULL, next_ = (next_ + 1) & (WAVES - 1), calm_ = 0;
+    o.age = 0, o.x = spotx_, o.y = spoty_, o.loud = calm_ * calm_ / (FULL * FULL >> 8), next_ = (next_ + 1) & (WAVES - 1), calm_ = 0;
   }
   shape();
   for (; t > 0; t -= 35) step(least(t, 35));
