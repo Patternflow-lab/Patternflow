@@ -57,8 +57,8 @@ constexpr int32_t MORE = 260;
 constexpr int32_t GATHER = 216;
 // How steeply the light falls off along a stick that is not all lit. This much takes two LEDs.
 constexpr int32_t SOFT = 500;
-// Where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn.
-constexpr int32_t COMB[3] = {18000, 218, 8192};
+// Where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn. What had gone past its neighbour is back in two thirds. And how bright the combed ones start, of 256.
+constexpr int32_t COMB[4] = {18000, 218, 5000, 72};
 // Of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing.
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
@@ -284,9 +284,9 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   }
 }
 
-static Reach reach(int32_t far) {  // how dim a stick is that the light has run so far along. Whether it goes past its neighbour, how bright it is next to its middle or past that and at its end, 256 and over to all of it
+static Reach reach(int32_t far, int32_t from) {  // how dim a stick is that the light has run so far along. Whether it goes past its neighbour, how bright it is next to its middle or past that and at its end, 256 and over to all of it
   const bool beyond = far > 16384;
-  const int32_t fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far, near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0;
+  const int32_t fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far, near = open ? from + ((open * (256 - from + fall)) >> 14) : 0;
   return {true, beyond, near, near - fall, clip(near - fall, 0, 256)};
 }
 
@@ -296,9 +296,10 @@ void draw() {
   const int32_t k3 = at_[2] >> 1, wide = (65536 + k1) >> 2, shut = most(16384 - wide, 0) >> 6;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
   sets_[0].on = sets_[1].on = false;  // as K3 goes up the square ones go out while it is drawn in along them, and it runs out along the combed
-  if (k3 < COMB[0]) sets_[0] = reach((wide * (16384 - ((k3 * COMB[2]) >> 14))) >> 14);
-  square_ = 256 - k3 * 256 / COMB[0];
-  if (k3) sets_[1] = reach(((wide + ((least(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14);
+  if (k3 < COMB[0]) sets_[0] = reach(((wide - ((most(wide - 16384, 0) * least((k3 * 3) >> 2, 16384)) >> 14)) * (16384 - ((k3 * COMB[2]) >> 14))) >> 14, DARK);
+  const int32_t gone = least(k3 * 256 / COMB[0], 256);
+  square_ = 256 - ((gone * (256 + gone)) >> 9);  // how much of the lace is still lit. It goes slowly at first, or the first click would read as the whole panel dimming at once
+  if (k3) sets_[1] = reach(((wide + ((least(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14, COMB[3]);
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
@@ -316,9 +317,12 @@ void draw() {
       stick(i, j, a * 256 + f, a ? 256 : f);
     }
   }
+  memset(key_, 0, WIDE), memset(key_ + (H + 1) * WIDE, 0, WIDE);  // what was drawn just outside the panel lights nothing in it
+  for (int32_t y = 1; y <= H; y++) key_[y * WIDE] = key_[y * WIDE + W + 1] = 0;
   for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) for (int32_t x = 0; x < W; x++, o++) {
-    int32_t h = key_[o];
-    if (lost < 255) h = most(h, most(most(x ? key_[o - 1] : 0, x < W - 1 ? key_[o + 1] : 0), most(y ? key_[o - WIDE] : 0, y < H - 1 ? key_[o + WIDE] : 0)) - lost);
+    const uint8_t* at = key_ + o;
+    int32_t h = *at;
+    if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
     const uint32_t c = tone_[h];
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }

@@ -45,7 +45,7 @@ const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 const GATHER = 216; // of 256, how near to white heat a stick gets when all of it is in one point, however old it is
 const SOFT = 500; // how steeply the light falls off along a stick that is not all lit. This much takes two LEDs
-const COMB = [18000, 218, 8192]; // where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn
+const COMB = [18000, 218, 5000, 72]; // where K3 has put out all of the lace, how much further the light gets along the combed sticks by the end of the turn, 256 for twice as far, and how far it is drawn in along the lace by then, 16384 to all of it in half a turn. What had gone past its neighbour is back in two thirds. And how bright the combed ones start, of 256
 const DARK = 44; // of 256, what cannot be told from black yet. What a knob brings up starts from there, or its first clicks would show nothing
 
 export function setup(params) {
@@ -164,12 +164,13 @@ export function draw(display, params) {
   const s = params.st, { at, age, old, comb, ease, key, glow } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const wide = (65536 + k1) >> 2, shut = max(16384 - wide, 0) >> 6, gather = (shut * shut * GATHER) >> 16; // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn. How much of what it lacks to white heat one gets as it is drawn in
-  const reach = (far) => { // how dim a stick is that the light has run so far along. Whether it goes past its neighbour, how bright it is next to its middle or past that and at its end, 256 and over to all of it
+  const reach = (far, from) => { // how dim a stick is that the light has run so far along. Whether it goes past its neighbour, how bright it is next to its middle or past that and at its end, 256 and over to all of it
     const beyond = far > 16384, fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far;
-    const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0;
+    const near = open ? from + ((open * (256 - from + fall)) >> 14) : 0;
     return [beyond, near, near - fall, clip(near - fall, 0, 256)];
   };
-  const sets = [k3 < COMB[0] ? reach((wide * (16384 - ((k3 * COMB[2]) >> 14))) >> 14) : 0, k3 ? reach(((wide + ((min(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14) : 0], square = 256 - div(k3 * 256, COMB[0]); // as K3 goes up the square ones go out while it is drawn in along them, and it runs out along the combed
+  const gone = min(div(k3 * 256, COMB[0]), 256), square = 256 - ((gone * (256 + gone)) >> 9); // how much of the lace is still lit. It goes slowly at first, or the first click would read as the whole panel dimming at once
+  const sets = [k3 < COMB[0] ? reach((((wide - ((max(wide - 16384, 0) * min((k3 * 3) >> 2, 16384)) >> 14)) * (16384 - ((k3 * COMB[2]) >> 14))) >> 14), DARK) : 0, k3 ? reach(((wide + ((min(wide, 32768 - wide) * COMB[1]) >> 8)) * (k3 >> 1)) >> 14, COMB[3]) : 0]; // as K3 goes up the square ones go out while it is drawn in along them, and it runs out along the combed
   let beyond, near, past, dark;
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
