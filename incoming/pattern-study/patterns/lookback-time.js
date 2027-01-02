@@ -24,7 +24,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Speed=-1..1, Cover=0..4, Spread=-1..1, Fold=0.06..1
-// Buttons: K3 tap slides every blade on the panel over by more than half its own width, those of one shell one way and those of the next the other way. It sets off in the frame it is pressed and comes to rest in seven tenths of a second. A tap within two and a half seconds of the last one slides them less
+// Buttons: K3 tap slides every blade on the panel over by more than half its own width, those of one shell one way and those of the next the other way. It sets off in the frame it is pressed, goes at one speed and is there in four tenths of a second. A tap within two and a half seconds of the last one slides them less
 //
 // Knob 1: Speed. How fast the light gets along. Down here it crawls, and a shell has turned back and forth while it was on its way, so the blades snake down the panel. It opens halfway up. Up here it is out at the far corner before a shell has got anywhere, and the blades are straight lances that fan out from the lamp
 // Knob 2: Cover. How much of a shell is plates. Down here a plate is a thread, and a few bright lines cross on the dark. It opens halfway up, where three eighths of a shell is plates. Up here the plates are wider than the gaps, and there is as much light on the panel as dark
@@ -43,7 +43,7 @@ const FOLDS = [[0, -3000], [120, 4500], [320, -4500], [600, 3000]]; // K4 turns 
 const SLOW = [4700, 30000]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down
 const LX = -160, LY = -288, OUT = 329, SPREAD = [5400, 5600, 700]; // where the lamp is, 16 to an LED, across and down, and how far that is from the corner of the panel. And how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add
 const THREAD = 300, WHOLE = 40000; // how wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. And how wide with K2 up
-const KICK = 16384, CALM = 2560, EASE = 700; // how far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second
+const KICK = 14336, CALM = 2560, EASE = 410; // how far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, at one speed, 1024 to a second
 const HOLD = [[56, 56], [40, 40]], TURN = 18; // how many ticks the lamp is white, at least and up to so much more, and how many it is not. And how much of the way from one to the other it goes in a tick, 256 to all of it
 const WHITE = [0x586068, 0xffffff], GREEN = [0x005c50, 0x18ffb0], DARK = 0x000410; // the light, from the dim side of a plate to the bright one, and none
 
@@ -118,7 +118,7 @@ export function update(dt, input, params) {
   }
   s.on = 1;
   if (input && input.btnPressed && input.btnPressed[2]) s.push += div(KICK * s.calm, CALM), s.calm = 0, s.rest = EASE;
-  const go = s.rest <= t * 2 ? s.push : div(s.push * t * 2, s.rest);
+  const go = s.rest <= t ? s.push : div(s.push * t, s.rest);
   s.push -= go, s.rest = max(0, s.rest - t), s.slid = (s.slid + go) & 65535, s.calm = min(CALM, s.calm + t);
   for (s.late += t; s.late >= 32; s.late -= 32) tick(s);
 }

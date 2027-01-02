@@ -53,8 +53,8 @@ constexpr int32_t SLOW[2] = {4700, 30000};
 constexpr int32_t LX = -160, LY = -288, OUT = 329, SPREAD[3] = {5400, 5600, 700};
 // How wide a plate is with K2 down, for each of them that is on the shell, 65536 to a plate and a gap. And how wide with K2 up.
 constexpr int32_t THREAD = 300, WHOLE = 40000;
-// How far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, slower and slower, 1024 to a second.
-constexpr int32_t KICK = 16384, CALM = 2560, EASE = 700;
+// How far a tap slides the plates, 65536 to a plate and a gap, how long before a tap counts in full, and how long the plates take to get there, at one speed, 1024 to a second.
+constexpr int32_t KICK = 14336, CALM = 2560, EASE = 410;
 // How many ticks the lamp is white, at least and up to so much more, and how many it is not. And how much of the way from one to the other it goes in a tick, 256 to all of it.
 constexpr int32_t HOLD[2][2] = {{56, 56}, {40, 40}}, TURN = 18;
 
@@ -168,7 +168,7 @@ void update(float dt, const InputFrame& input) {
   }
   on_ = 1;
   if (input.btnPressed[2]) push_ += KICK * calm_ / CALM, calm_ = 0, rest_ = EASE;
-  const int32_t go = rest_ <= t * 2 ? push_ : push_ * t * 2 / rest_;
+  const int32_t go = rest_ <= t ? push_ : push_ * t / rest_;
   push_ -= go, rest_ = most(0, rest_ - t), slid_ = (slid_ + go) & 65535, calm_ = least(CALM, calm_ + t);
   for (late_ += t; late_ >= 32; late_ -= 32) tick();
 }
