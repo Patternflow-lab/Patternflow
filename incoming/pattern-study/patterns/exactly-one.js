@@ -37,9 +37,10 @@ const LOW = [-1, 0, 0, 0.06], HIGH = [1, 4, 1, 1];
 const NONE = 255, OLD = [14, 44]; // a spot that never had a stick, and how old one gets before its place is free again, at least and at most
 const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in a 1024th of a second: always so much, and so much shared by all the ends and six more
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
-const WAVES = 3, SPREAD = 260, RISE = 100, LAST = 380, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is
-const BALL = 3712, SWOLLEN = [25231, 4915]; // how far from the middle the lace is pushed up, 64 to an LED, how much wider the middle gets, 16384 to as wide again, and how much of that is kept for the end of the turn
-const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 3000; // where the combed strokes part and close
+const WAVES = 3, SPREAD = 260, RISE = 70, LAST = 380, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, heats a stick for so many of them, is over after so many and has all its strength again after so many, and how hot that is
+const BALL = 3712, SWOLLEN = [27525, 4915]; // how far from the middle the lace is pushed up, 64 to an LED, how much wider the middle gets, 16384 to as wide again, and how much of that is kept for the end of the turn
+const SPOTS = [[-1100, 1700], [900, -2300]], WAY = 7186; // where the combed strokes part and close
+const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
 
@@ -49,7 +50,7 @@ export function setup(params) {
     age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE), comb: new Int8Array(n),
     ends: new Uint16Array(ENDS), count: 0, next: new Uint16Array(ENDS), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
     wx: new Int32Array(WAVES), wy: new Int32Array(WAVES), wt: new Int32Array(WAVES).fill(-1), ws: new Int32Array(WAVES), wave: 0, rest: REST,
-    tone: new Uint32Array(256), ease: Uint16Array.from({ length: 65 }, (_, i) => (i * (128 - i)) >> 4), key: new Uint8Array(W * H),
+    tone: new Uint32Array(256), ease: Uint16Array.from({ length: 65 }, (_, i) => 256 - ((64 - i) ** 3 >> 10)), key: new Uint8Array(W * H),
   };
   for (let i = 0, j = 1; i < 256; i++) {
     while (i > INK[j][0]) j++;
@@ -131,15 +132,15 @@ export function update(dt, input, params) {
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
   s.on = 1;
-  const k2 = (at[1] * 1323) >> 10, of = (k2 >> 2) & 16383; // five rounds at the bottom, thirty in the middle and 180 up here
-  s.glow = ((1280 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
+  const k2 = at[1], of = (k2 >> 2) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here
+  s.glow = ((1920 * (16384 + ((of * (10756 + ((of * 5628) >> 14))) >> 14))) >> 14) << (k2 >> 16);
   s.life = clip(s.glow >> 8, OLD[0], OLD[1]);
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) s.wt[i] = s.wt[i] + ms > 1000 ? -1 : s.wt[i] + ms;
   s.rest = min(s.rest + ms, REST);
   if (input && input.btnPressed && input.btnPressed[0]) {
     let best = 1 << 30, i = s.wave;
     for (let y = -18; y <= 18; y++) for (let x = -9; x <= 9; x++) {
-      const v = s.age[(Y0 + y) * NX + X0 + x] * 96 + long(x * 64, y * 64);
+      const a = s.age[(Y0 + y) * NX + X0 + x], v = long(x * 64, y * 64) + (a < 8 ? 1024 : a < 160 ? 0 : 4096);
       if (v < best) best = v, s.wx[i] = x * SP, s.wy[i] = y * SP;
     }
     s.wt[i] = ms, s.ws[i] = div(SHINE * s.rest, REST), s.rest = 0, s.wave = (i + 1) % WAVES;
@@ -152,17 +153,15 @@ export function update(dt, input, params) {
 
 export function draw(display, params) {
   const s = params.st, { at, age, old, comb, key, glow } = s;
-  const k1 = at[0], k3 = (at[2] * 84) >> 8, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
-  let half; // how long half a stick is, 64 to an LED
-  if (k1 < 0) { const u = (65536 + k1) >> 2; half = (SP * ((u * (22118 - ((u * 5734) >> 14))) >> 14)) >> 14; }
-  else { const u = k1 >> 2; half = SP + ((u * (200 + ((u * 60) >> 14))) >> 14); }
+  const k1 = at[0], k3 = (at[2] * 70) >> 8, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
+  const beyond = k1 > 0, u1 = 16384 - ((beyond ? k1 : 65536 + k1) >> 2), near = 256 - ((u1 * u1) >> 20), past = (near * near * near) >> 16; // how bright a stick is next to its middle and at its end, and past its neighbour and at the end of that, 256 to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
-  const halo = (max(at[1] - 131072, 0) * 6) >> 12; // how much of a stick's heat the LEDs beside it get, 256 to all of it
+  const halo = (max(at[1] - 98304, 0) * 9) >> 13; // how much of a stick's heat the LEDs beside it get, 256 to all of it
   const more = div(k4 * SWOLLEN[0], 16384 - ((k4 * SWOLLEN[1]) >> 14)), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, and one over that and one
   let struck = false;
   for (let i = 0; i < WAVES; i++) if (s.wt[i] >= 0) struck = true;
   key.fill(0);
-  const put = (o, c, part) => { // where two sticks meet the brighter is seen. Half an LED's worth of a stick is three quarters as bright
+  const put = (o, c, part) => { // where two sticks meet the brighter is seen. Half an LED's worth of a stick is seven eighths as bright
     const k = (c * s.ease[part]) >> 8;
     if (k > key[o]) key[o] = k;
   };
@@ -181,26 +180,29 @@ export function draw(display, params) {
     if (!k4) return;
     scale = div((16384 + more) << 14, 16384 + ((more * min(div(long(px, py) * 16384, BALL), 16384)) >> 14)), px = (px * scale) >> 14, py = (py * scale) >> 14;
   };
-  const stroke = (ax, ay, bx, by, dim, c0, heat) => { // a line of light from a to b, shared out between the two LEDs it runs between
+  const stroke = (ax, ay, bx, by, len, dim, c0, heat) => { // a line of light from a to b, shared out between the two LEDs it runs between
     const ex = bx - ax, ey = by - ay, tall = abs(ey) > abs(ex), e = (tall ? ey : ex) >> 1, g = (tall ? ex : ey) >> 1;
-    const c = ((tall ? ay + by : ax + bx) >> 1) - 32, far = abs(e), slope = far ? div(g * 16384, e) : 0, warm = div(cool, max(far, 64));
+    const c = ((tall ? ay + by : ax + bx) >> 1) - 32, far = abs(e), slope = far ? div(g * 16384, e) : 0;
+    const knee = beyond ? div(far * SP, max(len, SP)) : 32, warm = div(cool, max(beyond ? knee : far, 64)), less = div((near - past) * 256, max(far - knee, 64));
     const m0 = max((c - far) >> 6, 0), m1 = min((c + far + 63) >> 6, (tall ? H : W) - 1), most = (tall ? W : H) - 1;
     const step = tall ? W : 1, over = tall ? 1 : W;
     const c1 = (tall ? ax + bx : ay + by) >> 1, side = abs(g) + 64;
     if (c1 + side < 0 || c1 - side > (most + 1) * 64) return;
     for (let m = m0, d = m0 * 64 - c, v = (c1 - 32) * 256 + ((d * slope) >> 6), o = m0 * step; m <= m1; m++, d += 64, v += slope, o += step) {
-      const n = v >> 14, b = (v >> 8) & 63, q = abs(d), part = min(64 + far - q, 64), h = (((clip(c0 + ((q * warm) >> 8), heat, 255) * dim) >> 8) * part) >> 6;
+      const n = v >> 14, b = (v >> 8) & 63, q = abs(d), part = min(64 + far - q, 64), out = q - knee;
+      let h = (((clip(c0 + ((q * warm) >> 8), heat, 255) * dim) >> 8) * part) >> 6;
+      if (out > 0) h = (h * (256 - (((256 - max(near - ((out * less) >> 8), 0)) * min(out, 32)) >> 5))) >> 8;
       if (n >= 0 && n <= most) put(o + n * over, h, 64 - b);
       if (b && n >= -1 && n < most) put(o + (n + 1) * over, h, b);
     }
   };
   const stick = (i, j, a, part) => {
-    const c0 = 255 - ((a * cool) >> 16), len = (half * part) >> 8, across = (i + j) & 1, was = a >> 8;
+    const c0 = 255 - ((a * cool) >> 16), len = a < 256 || !beyond ? (SP * part) >> 8 : SP + ((MORE * min(a - 256, 256)) >> 8), across = (i + j) & 1, was = a >> 8;
     const x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
     const heat = struck && was < 160 ? (ring(x, y) * min(160 - was, 128)) >> 7 : 0;
     if (c0 + (cool >> 8) <= 0 && !heat) return;
     let ux = across ? 0 : len, uy = across ? len : 0;
-    const u = clip(k3 - (255 - c0) * 20, 0, 16384); // the hottest turn first
+    const u = clip(k3 - (255 - c0) * 6, 0, 16384); // the hottest turn first
     if (u) {
       const way = (across ? 16384 : 0) + ((comb[j * NX + i] * ((u * (32768 - u)) >> 14)) >> 7);
       ux = (sine(way + 16384) * len) >> 14, uy = (sine(way) * len) >> 14;
@@ -211,7 +213,7 @@ export function draw(display, params) {
     px = x + ux, py = y + uy;
     swell();
     const wide = (s0 + scale) >> 3, steep = (((wide * wide) >> 14) * flat) >> 10; // how much closer together they lie here, 16384 for not at all
-    stroke(2048 + ax, 4096 + ay, 2048 + px, 4096 + py, min(112 + ((steep * 160) >> 14), 256), c0, heat);
+    stroke(2048 + ax, 4096 + ay, 2048 + px, 4096 + py, len, min(112 + ((steep * 160) >> 14), 256), c0, heat);
   };
   for (let j = Y0 - 23; j <= Y0 + 23; j++) {
     for (let i = X0 - 13; i <= X0 + 13; i++) {
