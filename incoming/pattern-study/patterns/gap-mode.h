@@ -48,13 +48,15 @@ constexpr int32_t HOLD = 110000;
 // How wide the ridge is between two sides of a body, 256 to an LED.
 constexpr int32_t RIDGE = 640;
 // How fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up.
-constexpr int32_t RUN = 44, LAST = 520, FULL = 1000, SHOVE = 450000, UP = 120, WAVES = 4;
+constexpr int32_t RUN = 44, LAST = 520, FULL = 1000, SHOVE = 180000, UP = 120, WAVES = 4;
 // The fastest a body goes, 17 LEDs a second, and its ends hardly turn faster.
 constexpr int32_t FAST = 280000;
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 110;
-// How wide a gap is before it is lit in full, 256 to an LED. Where two faces touch there is none and it is dark.
-constexpr int32_t GAP = 320;
+// How wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark.
+constexpr int32_t GAP = 384;
+// How much farther apart than their faces they are held, 256 to an LED, so a gap that is pressed shut goes dim before it goes out.
+constexpr int32_t SEAM = 96;
 // From how far off they still draw each other in, 256 to an LED.
 constexpr int32_t FAR_ = 3584;
 // How many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it.
@@ -78,7 +80,7 @@ struct Body {
 struct Part { int32_t x, y; uint32_t a; int32_t c, n, A, B, R, ox, oy, ex, ey, fx, fy, tq, push; };  // one half, or all of it while it is whole
 struct Wave { int32_t age, x, y, loud, now; };
 struct Seen {  // what is near enough to be seen, and where its middle is from the panel's corner
-  const Part* b; int32_t x, y, ex, ey, soft;
+  const Part* b; int32_t x, y, ex, ey, soft, side, mid;  // and how bright its faces are, which half it is and how far off the cut is
   int32_t cu, su, cv, sv;  // along a row, where its long middle line crosses and where the short one does, 65536 to an LED, and how far both move on from row to row
   int32_t lu, lv, gu, gv, iu, iv, du, dv;  // how far to both sides of those its light goes, its edge, what is all behind it, and what is deeper inside than the light gets with K3
   int32_t y0, y1;  // the rows it is in
@@ -91,7 +93,7 @@ static Seen list_[ROOM];
 static int32_t count_;
 static int32_t k_[4], to_[4], left_[4], on_, part_, next_, calm_, near_, spotx_, spoty_;
 static uint32_t seed_, stir_[3];
-static int32_t two_, much_, hold_, hard_, pull_, apart_, far_, reach_, gain_;
+static int32_t two_, much_, slit_, dim_, hold_, hard_, pull_, apart_, far_, reach_, gain_;
 static uint16_t roots_[769], backs_[769];
 static int16_t glow_[REACH[0] + REACH[1] + 1], bright_[513], half_[257];
 static uint32_t tone_[2][561];
@@ -145,7 +147,7 @@ static void shape() {  // what K1, K2 and K4 make of each body
   const int32_t k1 = k_[0], k2 = k_[1], k4 = k_[3];
   const int32_t less = (most(0, 21845 - k1) * 3) >> 1, past = (most(0, k1 - 21845) * 3) >> 2, firm = past + ((past * (32768 - past)) >> 17);  // the clicks round where it opens do the most
   const int32_t room = 65536 + ((firm * 18000 - less * 35000) >> 15);
-  const int32_t thin = most(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12);  // the first clicks of K4 do the most
+  const int32_t thin = most(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((rest * rest) >> 12);  // the first clicks of K4 do the most
   const int32_t reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - 51200 / reach;
   if (reach != reach_) {  // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
     reach_ = reach;
@@ -155,16 +157,17 @@ static void shape() {  // what K1, K2 and K4 make of each body
   }
   gain_ = 256 + (some >> 8) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 40) >> 16), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
-  const int32_t len = (k2 * 90 + most(0, k2 - 28000) * 20 + most(0, k2 - 43691) * 90) >> 4, edge = most(3900, 65536 - ((k2 * 3) >> 1));  // how far they are drawn out, and how round their corners are
-  const int32_t open = least(4096, k4 * 24), apart = ((least(4096, k4 * 2) * 70) >> 12) + ((k4 * 270) >> 16);  // the first click of K4 cuts every one of them in two from end to end, and from there the halves move apart
+  const int32_t len = (k2 * 55 + most(0, k2 - 26000) * 104 + most(0, k2 - 43691) * 200) >> 4, edge = most(3900, 65536 - ((k2 * 3) >> 1));  // how far they are drawn out, and how round their corners are
+  const int32_t tilted = (k4 * 10 + most(0, k4 - 24000) * 10) >> 8, shrink = (k4 * 18 + most(0, k4 - 24000) * 26) >> 8, open = least(4096, k4 * 24), cut = (least(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + most(0, k4 - 24000) * 400) >> 16);  // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they move apart, turn and get shorter
+  slit_ = least(256, (k4 * 40) >> 10), dim_ = 256 - ((slit_ * most(0, 80 - (k4 >> 10))) >> 8);  // the faces in the cut light up as it opens, and while they do all of them give a little less
   two_ = k4 > 0 ? 2 : 1, much_ = k4 > 0 ? 3072 + (least(4096, k4 >> 2) >> 2) : 4096;
   for (int32_t i = 0; i < N; i++) {
     Body& b = b_[i];
     int32_t r = (b.size * ((40632 + ((b.full * 24904) >> 16)) >> 2)) >> 14;  // filled or not
     r = (r * (room >> 4)) >> 12;
     const int32_t out = 4096 + ((((len >> 4) * (b.long_ >> 4)) >> 12) * 5 >> 2), q = root((uint32_t)out * 4096u), A = (((r * q) >> 5) * 29) >> 12, B = r * 3712 / q;  // how long it is for its width, 4096 to one
-    const int32_t half = (B * (8192 - open)) >> 13, A2 = A - ((A * (k4 >> 4) * 28) >> 18), B2 = half + ((half * (k4 >> 4) * 14) >> 18), R2 = most(1, (B2 * (edge >> 4)) >> 12);
-    b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * (k4 >> 4)) >> 12, b.P = (((A2 * b.slide) >> 12) * (k4 >> 4)) >> 12;  // how the halves are turned, how far along they are and how far across. They never touch each other
+    const int32_t half = (B * (8192 - open)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = half + ((half * (k4 >> 4) * 14) >> 18) - cut, R2 = most(1, (B2 * (edge >> 4)) >> 12);
+    b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * tilted) >> 12, b.P = (((A2 * b.slide) >> 12) * (k4 >> 4)) >> 12;  // how the halves are turned, how far along they are and how far across. They never touch each other
     b.Q = B - half + ((most(0, ((A2 * sine((uint32_t)b.T) + B2 * sine((uint32_t)b.T + 16384u)) >> 14) - half) * open) >> 12) + apart;
     const int32_t Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
     b.m = most(150, ((A2 * B2) >> 13) * two_), b.turn = most(8, b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20) / 1333), b.top = 2000000000 / (A2 + mag(b.P) + 500);
@@ -216,12 +219,12 @@ static inline int32_t wrap(int32_t d, int32_t n) { return d > n >> 1 ? d - n : d
 
 static void touch(Part& a, Part& b, int32_t dx, int32_t dy, int32_t turn, int32_t much) {  // the corners of one and a few places between them, along the side that looks at the other
   const int32_t co = mag(a.c * b.c + a.n * b.n) >> 14, si = mag(a.n * b.c - a.c * b.n) >> 14;  // as the other one lies, all of this one is too far off
-  if (mag((dx * b.c + dy * b.n) >> 14) - ((a.A * co + a.B * si) >> 14) - b.A > far_ + 32 || mag((dy * b.c - dx * b.n) >> 14) - ((a.A * si + a.B * co) >> 14) - b.B > far_ + 32) return;
+  if (mag((dx * b.c + dy * b.n) >> 14) - ((a.A * co + a.B * si) >> 14) - b.A > far_ + SEAM + 32 || mag((dy * b.c - dx * b.n) >> 14) - ((a.A * si + a.B * co) >> 14) - b.B > far_ + SEAM + 32) return;
   const int32_t u = a.A - a.R, v = a.B - a.R, count = u <= 64 ? 1 : a.A > 1536 && a.A > a.B * 3 ? 5 : 3, q = dy * a.c - dx * a.n < 0 ? -v : v;
   for (int32_t i = 0; i < count; i++) {
     const int32_t p = count > 1 ? (i * 2 - count + 1) * u / (count - 1) : 0, ax = (p * a.c - q * a.n) >> 14, ay = (p * a.n + q * a.c) >> 14;
     Face face = {0, 0, 0};
-    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + 1, face) - a.R;
+    const int32_t px = ax - dx, py = ay - dy, g = look(b, (px * b.c + py * b.n) >> 14, (py * b.c - px * b.n) >> 14, far_ + a.R + SEAM + 1, face) - a.R - SEAM;
     if (g > far_) continue;
     if (g < -512) { const int32_t r = most(1, root((uint32_t)(dx * dx + dy * dy))); face.x = -dx * 16384 / r, face.y = -dy * 16384 / r; }  // where one lies right across the other they go straight apart
     if (g < 900) {  // where two of them are close, nearest to the middle of the panel
@@ -351,13 +354,14 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const Part& b = *s.b;
     const int32_t cu = s.cu + s.su * y, cv = s.cv + s.sv * y;
     const int32_t i0 = most(0, (most(cu - s.lu, cv - s.lv) + 262143) >> 18), i1 = least(G - 1, least(cu + s.lu, cv + s.lv) >> 18), px = i0 * 1024 - s.x;
+    const int32_t far_side = (s.soft * slit_) >> 8;  // of the two halves of one body the farther one only counts as far as the cut is open
     int32_t u = px * b.c + py * b.n, v = py * b.c - px * b.n;
     for (int32_t i = i0; i <= i1; i++, u += 1024 * b.c, v -= 1024 * b.n) {
       Face face = {0, 0, 0};
       const int32_t d = look(b, u >> 14, v >> 14, far, face);
       if (d >= far) continue;
       if (d < one_[i]) pair_[i] = one_[i], one_[i] = d; else if (d < pair_[i]) pair_[i] = d;  // how far off the nearest two faces are, which together is how wide the gap is
-      const int32_t g = (glow_[most(0, d) >> 4] * s.soft) >> 8, c = (face.x * lx + face.y * ly) >> 14;
+      const int32_t g = (glow_[most(0, d) >> 4] * (s.side && (v >> 14) * s.side + s.mid < 0 ? far_side : s.soft)) >> 8, c = (face.x * lx + face.y * ly) >> 14;
       if (face.e) E_[i] += ((g * g) >> 8) * (face.e >> 6);
       S_[i] += g, X_[i] += (g * face.x) >> 14, Y_[i] += (g * face.y) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
     }
@@ -368,8 +372,8 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
     const int64_t both = (int64_t)q * q - (int64_t)X_[i] * X_[i] - (int64_t)Y_[i] * Y_[i] - E_[i];
     int32_t n = both > 0 ? (int32_t)(both >> 17) : 0;
     if (q > 8192) n = n * 8192 / q;  // where three or more meet they do not add up to more than two
-    const int32_t wide = (clip(one_[i] + pair_[i], 0, GAP) * 205) >> 8;
-    n = (((n * gain_) >> 8) * ((wide * wide) >> 8)) >> 8;
+    const int32_t wide = (clip(one_[i] + pair_[i], 0, GAP) * 170) >> 8;
+    n = (((n * gain_) >> 8) * wide) >> 8;
     for (const Wave& o : waves_) if (o.age < LAST) {
       const int32_t dx = i * 1024 - o.x, dy = y * 256 - o.y, near = most(0, 8192 - mag(root((uint32_t)(dx * dx) + (uint32_t)(dy * dy)) - o.age * RUN)) >> 5;
       n += (((n * ((near * near) >> 8)) >> 8) * o.now) >> 8;
@@ -382,7 +386,7 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = least(256, ((65536 - k3) * 5) >> 10), inn = least(250, root((uint32_t)k3 * 12u)), into = 150 + ((k3 * 1700) >> 16), edge = least(out, inn);  // K3 takes the light from outside the slabs to inside them, and how deep it gets goes with it
+  const int32_t k3 = k_[2], out = least(256, ((65536 - k3) * 5) >> 10), inn = least(250, root((uint32_t)k3 * 5u)), into = 150 + ((k3 * 1700) >> 16), edge = least(out, inn);  // K3 takes the light from outside the slabs to inside them, and how deep it gets goes with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * 3 / UP;  // a tap comes up in a few frames and burns three times brighter where it passes
@@ -396,7 +400,7 @@ void draw() {
     for (int32_t y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (int32_t x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8)  // it can come in on one side while it leaves on the other
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];
-        s.b = &b, s.x = x, s.y = y, s.ex = ex, s.ey = ey, s.soft = (least(256, (b.B * 3) >> 2) * much_) >> 12;
+        s.b = &b, s.x = x, s.y = y, s.ex = ex, s.ey = ey, s.soft = (least(256, (b.B * 3) >> (3 - two_)) * dim_) >> 8, s.side = two_ < 2 ? 0 : k & 1 ? -1 : 1, s.mid = b_[k >> 1].Q;
         const int32_t more = rim - 128;
         s.y0 = (y - ey - more + 255) >> 8, s.y1 = (y + ey + more) >> 8;
         if (x + ex + more > 0 && x - ex - more < W * 256 && s.y0 < H && s.y1 >= 0) seen[shown++] = &s;
