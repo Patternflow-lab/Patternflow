@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Pattern: Attenuation Length
 // Author:  patternflow-lab
-// Lineage: original, pattern round 830, sheet 832. Two stacks of bent plates
+// Lineage: original, pattern round 830, sheet 832. Two stacks of leaning walls
 //          come up through a thin sheet of light, burn where it cuts them and
 //          carry the light down until it dies away. From memory
 // Twin:    incoming/pattern-study/patterns/attenuation-length.js (the JavaScript is the source of truth)
-//
+// 
 // The device's copy of Attenuation Length, in the form Pattern Lab's C++ export
 // writes: one namespace with NAME, KNOB_LABELS, setup(), update() and draw().
 // Paste it into Pattern Lab's To hardware and Apply, or build it with
 // firmware/toolchain/port_preset.py and build_module.py into a .pfm.
-//
-// Cost. Every LED looks straight down and asks each stack how far it is to the
-// first plate. Nothing is stepped through: a look that is between two plates
-// jumps to the next one in one product, and it takes a few such jumps. What
-// colour a depth is stands in a table made once a frame. An LED on the back
-// edge of a cut looks twice. There are no divisions and no floats in the
-// drawing. 12.5 KB of statics, no PFMem.
+// 
+// Cost. An LED looks straight down and asks each stack for the first wall it
+// meets. Nothing is stepped through. A look that is beside a wall jumps to where
+// it goes in, in one product, and it takes one or two such jumps. Only every
+// fourth LED of every other row looks at first. Where two of them meet the same
+// side of the same wall the LEDs between are filled in, and only along an edge
+// do more of them look. The colour of a depth stands in a table that is mixed
+// again only while a pulse runs. An LED on the back of a cut, or on a wall that
+// is about to end, looks twice. There are no divisions and no floats in the
+// drawing. 13.8 KB of statics, no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -35,17 +38,17 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H;
-// How deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down.
+// How deep it is looked, 4096 to the way from one wall to the next, which is 37 LEDs, and how many colours there are on the way down.
 constexpr int32_t DEEP = 4096, STEPS = DEEP >> 5;
 // Where the four knobs start, and what takes each from there to 65536.
 constexpr float LOW_[4] = {-0.25f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] = {52429.0f, 32768.0f, 32768.0f, 69719.0f};
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
-// The three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
+// The three ways a wall goes: up its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
 constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 9646899, 33554432};
-// How thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two.
-constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 4;
-// How far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock.
+// How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end a whole wall grows dark and begins to be seen through, 1048576 over the second of them, and how far a sawn one does.
+constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 4800, FADE[2] = {256, 88};
+// How far the walls lie over with K3 down, what the lower half of the knob adds, what the upper half adds and how far they rock, 65536 to a turn. How far the second stack stands from the first, a quarter turn, how much of that K4 takes back and how far it rocks. How far both turn back and forth, how far a wall slants along its edge, and how far that rocks.
 constexpr int32_t LEAN[4] = {3300, 5100, 3300, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
 // How fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends.
 constexpr int32_t SWINGS = 10; constexpr uint32_t SLOW[SWINGS] = {60, 15, 18, 22, 28, 36, 31, 41, 47, 53};
@@ -53,7 +56,7 @@ constexpr int32_t SWINGS = 10; constexpr uint32_t SLOW[SWINGS] = {60, 15, 18, 22
 constexpr int32_t PUSH = 3600000, HELD[2] = {2867, 6};
 // How far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full.
 constexpr int32_t RUN = 8, PULSE = 800, FULL = 1229, PULSES = 8;
-// The light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back.
+// The light on its way down, one list to a stack, what a pulse is, and how much of it the end of a wall, the sawn side of a board and the face give back.
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[2][7] = {
   {{0, 0xfffaf0}, {260, 0xffdcb0}, {760, 0xff9840}, {1600, 0xb84c08}, {2600, 0x521a02}, {3500, 0x160500}, {4096, 0}},
@@ -76,7 +79,7 @@ static bool stale_;  // whether the colours on the way down are to be mixed agai
 struct Stack { int32_t gx[3], gy[3], r[3], inv[3], at0[3], at[3], ex, run, edge; };  // how a stack runs over the panel and down
 static Stack stack_[2];
 static int32_t id_[196], far_[196], into_[196], many_[2];  // what is met along three rows of LEDs, and at one LED more. And how many LEDs are cut
-static int32_t deep_, loose_, half_, left2_, much_, shut_;  // the gap between two needles
+static int32_t deep_, loose_, half_, left2_, much_, shut_, thin_, wane_;  // the gap between two boards
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -166,12 +169,12 @@ template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
     if (t >= end) continue;
     const int32_t u0 = ((s.at[0] + s.gx[0] * x) >> 4) - (32768 - (TALL >> 1)), u1 = (s.at[1] + s.gx[1] * x) >> 4;
     int32_t plate = a >> 16, side = t ? 2 : 3, out = (v * s.inv[2]) >> 15;
-    do {  // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
+    do {  // one wall after another. A way down that is beside one, or in a gap of it, moves to where the wall begins, if it is still in it there
       const int32_t b = u1 - ((s.r[1] * t) >> 8) + slid_[f][plate & 31], c = b * (1 << MANY) - half_, z = c & 65535;
       const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31] + ((high_[f][((c >> 16) * 7 + plate * 11) & 1023] * loose_) >> 14)) & 65535;
       if ((z <= left2_ + 64) & (d <= TALL + 16)) {
         if (BUT && f * 32 + (plate & 31) == but) t += (((d + 65536 - TALL) * s.inv[0]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip((WANE - d) >> 1, t, DEEP - 1), there = (d + ((t * s.inv[0]) >> 8)) >> FADE, end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
+        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip((wane_ - d) >> 1, t, DEEP - 1), there = ((d + ((t * s.inv[0]) >> 8)) * thin_) >> 12, end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
       } else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (12 + MANY)) + 1, side = 1;
       else {
         const int32_t to = t + (((d - TALL) * s.inv[0]) >> 14) + 1;
@@ -183,7 +186,7 @@ template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
   }
   id_[o] = hit, far_[o] = left, into_[o] = there;
 }
-// Between two LEDs that meet the same side of the same plate every LED does.
+// Between two LEDs that meet the same side of the same wall every LED does.
 static inline void fill(int32_t o, int32_t n) {
   const int32_t d = far_[o + n] - far_[o], e = into_[o + n] - into_[o], by = n >> 1;
   for (int32_t i = 1; i < n; i++) id_[o + i] = id_[o], far_[o + i] = far_[o] + ((d * i) >> by), into_[o + i] = into_[o] + ((e * i) >> by);
@@ -210,7 +213,7 @@ void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t bend = (k_[0] * 4608) >> 12, gone = 65536 - k_[1], x0 = most(gone - 2731, 0) >> 2;  // how far the walls are bent, 65536 to the way to the next, and how much of them is sawn away
   const int32_t slit = least(gone, 2731) * 5 + ((x0 * 5) >> 2) + ((((x0 * x0) >> 14) * 3) >> 2);  // how much of a board's room is gap. The first click opens one, and it opens faster again near the end
-  shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
+  thin_ = most(FADE[0] - (gone >> 5), FADE[1]), wane_ = WANE + (gone >> 4), shut_ = (most(32768 - k_[2], 0) * 1400) >> 15, deep_ = DEEP - (gone >> 6), loose_ = gone >> 2, half_ = slit >> 1, left2_ = 65536 - slit, much_ = slit ? 16 : 16 + MANY;
   bool live = false;
   for (int32_t i = 0; i < PULSES; i++) live |= age_[i] < 8192;
   if (live || stale_) for (int32_t f = 0; f < 2; f++) for (int32_t n = 0; n < STEPS; n++) {  // what comes back from every depth, with the pulses on their way down. It stays as it was while there are none
