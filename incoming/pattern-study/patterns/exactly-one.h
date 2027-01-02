@@ -50,7 +50,7 @@ constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, S
 // How far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again.
 constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 96;
 // The long waves, across, up and down and across again: how far each takes the lace at most, 64 to an LED, how much of its turn lies between two places so far apart, 65536 to all of it, and where in it the middle is.
-constexpr int32_t FOLDS[3][3] = {{576, 13, 9000}, {640, 16, 20000}, {576, 11, 40000}};
+constexpr int32_t FOLDS[3][3] = {{544, 11, 56000}, {480, 16, 32768}, {416, 16, 20000}};
 // How far past its neighbour half a stick goes.
 constexpr int32_t MORE = 260;
 // Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
@@ -300,7 +300,7 @@ void draw() {
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
-  const int32_t even = least(most(k4, k3 >> 1) >> 2, 256);
+  const int32_t even = least(most(k4 >> 2, k3 >> 6), 256);
   for (int32_t i = 0; i <= 64; i++) {  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next. The first clicks go easier on the one that has next to nothing of it
     const int32_t none = 64 - i, less = 256 - ((none * none) >> 4), more = 256 - (none * none * none >> 10);
     ease_[i] = (uint16_t)(less + (((more - less) * even) >> 8));
