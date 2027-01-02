@@ -26,7 +26,7 @@
 //
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up the whole of it slides sideways, up and down and sideways again, in three long waves of which each takes along what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
+// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up it slides along the crests of three long waves that run slantwise over the panel, each taking on what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 const W = 64, H = 128, NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192; // the sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel
@@ -39,7 +39,7 @@ const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
 const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
 const BALL = [448, 3008], SWOLLEN = 96; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
-const FOLDS = [[544, 11, 56000], [480, 16, 32768], [416, 16, 20000]]; // the long waves, across, up and down and across again: how far each takes the lace at most, 64 to an LED, how much of its turn lies between two places so far apart, 65536 to all of it, and where in it the middle is
+const FOLDS = [[466, -10, 9, 41553], [458, -9, -6, 61225], [434, 3, -12, 25526]]; // the long waves the lace slides on, one after the other, each along its own crests so that nothing is pulled apart: how far each takes it at most, how much of a turn of it lies between two places a 64th of an LED apart, across and down, 65536 to all of it, and where in it the middle is
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
@@ -152,14 +152,14 @@ export function draw(display, params) {
   const s = params.st, { at, age, old, ease, key, glow, wider, sines } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const wide = (65536 + k1) >> 2, shut = max(16384 - wide, 0) >> 6, gather = (shut * shut * GATHER) >> 16; // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn. How much of what it lacks to white heat one gets as it is drawn in
-  const fold = FOLDS.map((w) => (k3 * w[0]) >> 15), extra = (k3 * 3 + 32767) >> 15; // how far the waves take the lace, and how many sticks more that brings in over the rim
+  const slid = k3 + (((k3 * (32768 - k3)) >> 15) * 5 >> 3), fold = FOLDS.map((w) => [w[1], w[2], w[3], -((((slid * w[0]) >> 15) * w[2]) >> 4), (((slid * w[0]) >> 15) * w[1]) >> 4]), extra = (k3 * 2 + 32767) >> 15; // how far the lace has slid, more than half as fast again at first as if it went evenly, how far that is across and down on each of the waves, and how many sticks more that brings in over the rim
   const beyond = wide > 16384, fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? wide - 16384 : wide;
   const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past = near - fall, dark = clip(past, 0, 256); // how bright a stick is next to its middle or past its neighbour, and at its end, 256 and over to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
-  const even = min(max(k4 >> 2, k3 >> 6), 256);
-  for (let i = 0; i <= 64; i++) { // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next. The first clicks go easier on the one that has next to nothing of it
-    const less = 256 - (((64 - i) * (64 - i)) >> 4), more = 256 - ((64 - i) ** 3 >> 10);
+  const even = min(k4 >> 2, 256);
+  for (let i = 0; i <= 64; i++) { // how bright an LED is that has i 64ths of a stick. Half of one is seven eighths of all its light, or the lines would blink on their way from one LED to the next. With less than half of one it is much darker, or they would be twice as thick as soon as the waves take them off their rows. Only where the lace is pushed up does it keep more
+    const more = 256 - ((64 - i) ** 3 >> 10), less = i < 32 ? (i * i * 7) >> 5 : more;
     ease[i] = less + (((more - less) * even) >> 8);
   }
   const more = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
@@ -185,9 +185,10 @@ export function draw(display, params) {
   };
   const bend = () => { // where that is seen with the lace in its waves and pushed up in the middle, and how close together the lines lie there, 16384 for not at all
     if (k3) {
-      px += (sines[((py * FOLDS[0][1] + FOLDS[0][2]) >> 6) & 1023] * fold[0]) >> 14;
-      py += (sines[((px * FOLDS[1][1] + FOLDS[1][2]) >> 6) & 1023] * fold[1]) >> 14;
-      px += (sines[((py * FOLDS[2][1] + FOLDS[2][2]) >> 6) & 1023] * fold[2]) >> 14;
+      for (let i = 0; i < 3; i++) {
+        const w = fold[i], high = sines[((px * w[0] + py * w[1] + w[2]) >> 6) & 1023];
+        px += (high * w[3]) >> 14, py += (high * w[4]) >> 14;
+      }
     }
     press = 16384;
     if (!k4) return;

@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up the whole of it slides sideways, up and down and sideways again, in three long waves of which each takes along what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
+// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up it slides along the crests of three long waves that run slantwise over the panel, each taking on what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -49,8 +49,8 @@ constexpr int32_t CALM[3] = {6, 12, 12};
 constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244;
 // How far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again.
 constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 96;
-// The long waves, across, up and down and across again: how far each takes the lace at most, 64 to an LED, how much of its turn lies between two places so far apart, 65536 to all of it, and where in it the middle is.
-constexpr int32_t FOLDS[3][3] = {{544, 11, 56000}, {480, 16, 32768}, {416, 16, 20000}};
+// The long waves the lace slides on, one after the other, each along its own crests so that nothing is pulled apart: how far each takes it at most, how much of a turn of it lies between two places a 64th of an LED apart, across and down, 65536 to all of it, and where in it the middle is.
+constexpr int32_t FOLDS[3][4] = {{466, -10, 9, 41553}, {458, -9, -6, 61225}, {434, 3, -12, 25526}};
 // How far past its neighbour half a stick goes.
 constexpr int32_t MORE = 260;
 // Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
@@ -185,7 +185,7 @@ void update(float dt, const InputFrame& input) {
 
 static bool beyond_;  // whether the light has run past the sticks' neighbours
 static int32_t near_, past_, dark_;  // how bright a stick is next to its middle or past its neighbour, there without the limits, and at its end, 256 and over to all of it
-static int32_t fold_[3], folded_;  // how far the long waves take the lace
+static int32_t fold_[3][2], folded_;  // how far the long waves take the lace
 static int32_t gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
 static int32_t wider_[129];  // how much wider the middle is than it was at every 128th of the way out to the rim
 static bool running_;
@@ -208,9 +208,12 @@ static int32_t ring(int32_t x, int32_t y) {  // how hot the rings have made what
 }
 static inline void bend() {  // where that is seen with the lace in its waves and pushed up in the middle, and how close together the lines lie there, 16384 for not at all
   if (folded_) {
-    px_ += (sines_[((py_ * FOLDS[0][1] + FOLDS[0][2]) >> 6) & 1023] * fold_[0]) >> 14;
-    py_ += (sines_[((px_ * FOLDS[1][1] + FOLDS[1][2]) >> 6) & 1023] * fold_[1]) >> 14;
-    px_ += (sines_[((py_ * FOLDS[2][1] + FOLDS[2][2]) >> 6) & 1023] * fold_[2]) >> 14;
+    int32_t x = px_, y = py_;
+    for (int32_t i = 0; i < 3; i++) {
+      const int32_t high = sines_[((x * FOLDS[i][1] + y * FOLDS[i][2] + FOLDS[i][3]) >> 6) & 1023];
+      x += (high * fold_[i][0]) >> 14, y += (high * fold_[i][1]) >> 14;
+    }
+    px_ = x, py_ = y;
   }
   press_ = 16384;
   if (!swell_) return;
@@ -294,15 +297,19 @@ void draw() {
   beyond_ = wide > 16384;
   const int32_t fall = ((beyond_ ? MORE : SP - 32) * SOFT) >> 8, open = beyond_ ? wide - 16384 : wide;
   near_ = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past_ = near_ - fall, dark_ = clip(past_, 0, 256);
-  const int32_t extra = (k3 * 3 + 32767) >> 15;  // how many sticks more the waves bring in over the rim
-  for (int32_t i = 0; i < 3; i++) fold_[i] = (k3 * FOLDS[i][0]) >> 15;
+  const int32_t extra = (k3 * 2 + 32767) >> 15;  // how many sticks more the waves bring in over the rim
+  const int32_t slid = k3 + (((k3 * (32768 - k3)) >> 15) * 5 >> 3);  // how far the lace has slid, more than half as fast again at first as if it went evenly
+  for (int32_t i = 0; i < 3; i++) {
+    const int32_t by = (slid * FOLDS[i][0]) >> 15;
+    fold_[i][0] = -((by * FOLDS[i][2]) >> 4), fold_[i][1] = (by * FOLDS[i][1]) >> 4;
+  }
   folded_ = k3;
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
-  const int32_t even = least(most(k4 >> 2, k3 >> 6), 256);
-  for (int32_t i = 0; i <= 64; i++) {  // how bright an LED is that has i 64ths of a stick. As the lace is bent and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next. The first clicks go easier on the one that has next to nothing of it
-    const int32_t none = 64 - i, less = 256 - ((none * none) >> 4), more = 256 - (none * none * none >> 10);
+  const int32_t even = least(k4 >> 2, 256);
+  for (int32_t i = 0; i <= 64; i++) {  // how bright an LED is that has i 64ths of a stick. Half of one is seven eighths of all its light, or the lines would blink on their way from one LED to the next. With less than half of one it is much darker, or they would be twice as thick as soon as the waves take them off their rows. Only where the lace is pushed up does it keep more
+    const int32_t none = 64 - i, more = 256 - (none * none * none >> 10), less = i < 32 ? (i * i * 7) >> 5 : more;
     ease_[i] = (uint16_t)(less + (((more - less) * even) >> 8));
   }
   const int32_t swollen = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14);  // how much wider the middle is than it was, and how far out that goes
