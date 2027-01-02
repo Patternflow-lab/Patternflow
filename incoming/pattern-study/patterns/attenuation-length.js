@@ -30,21 +30,21 @@
 // Knob 3: Lean. How far the plates lie over. Down here they stand nearly upright and there is little to see but thin burning edges on black. It opens halfway up. Up here they lie almost flat under the light, and a few wide faces fill the panel
 // Knob 4: Cross. How far the second stack is turned against the first. It opens down here, where the two stand the same way and no edge meets another. Up here they stand across each other, and every plate is cut through by others
 
-const W = 64, H = 128, DEEP = 3072, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
+const W = 64, H = 128, DEEP = 5120, STEPS = DEEP >> 5; // how deep it is looked, 4096 to the way from one plate to the next, which is 58 LEDs, and how many colours there are on the way down
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 32768, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const PER = [6800, 8500, 28600], RATE = [1862, 1781, 4096], BACK = [36909876, 38587597, 33554432]; // the three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is
-const THICK = 4400, TALL = 50000, MANY = 3, WANE = 6000; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
-const LEAN = [1900, 9000, 730], ACROSS = [16384, 14400, 1565], TURN = [3650, 3960, 1560]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
+const THICK = 4400, TALL = 56000, MANY = 3, WANE = 6000; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
+const LEAN = [1900, 6500, 3300, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
 const SLOW = [60, 15, 18, 22, 28, 36, 31, 41, 47, 53]; // how fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends
-const PUSH = 1887436, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
+const PUSH = 3600000, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
 const RUN = 8, PULSE = 800, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
 const INK = [
-  [[0, 0xfcfff8], [220, 0xc0f4f0], [620, 0x48c8cc], [1200, 0x0c7480], [1850, 0x06343e], [2600, 0x010d12], [3072, 0]],
-  [[0, 0xfffaf0], [220, 0xe8d0ff], [620, 0xac68ec], [1200, 0x5c22a4], [1850, 0x280c4c], [2600, 0x0a0314], [3072, 0]],
+  [[0, 0xfcfff8], [260, 0xc0f4f0], [760, 0x48c8cc], [1600, 0x0c7480], [2700, 0x06343e], [4000, 0x010d12], [5120, 0]],
+  [[0, 0xfffaf0], [260, 0xe8d0ff], [760, 0xac68ec], [1600, 0x5c22a4], [2700, 0x280c4c], [4000, 0x0a0314], [5120, 0]],
 ], HOT = [0xd0fcf4, 0xf0dcff], SIDE = [205, 230, 256]; // the light on its way down, one list to a stack, what a pulse is, and how much of it the end, the side and the face of a plate give back
 
 export function setup(params) {
@@ -105,7 +105,7 @@ export function update(dt, input, params) {
   const at = (i) => sine((s.swing[i] >>> 6) & 65535);
   for (let f = 0; f < 2; f++) { // how each stack stands. m holds for every way of the three how it runs across the panel, down the panel and into it, 16384 to one
     const a = (s.way >> 8) + ((TURN[0] * at(0)) >> 14) + (f ? ACROSS[0] + ((s.k[3] * (ACROSS[1] >> 2)) >> 14) + ((ACROSS[2] * at(1)) >> 14) : 0);
-    const l = LEAN[0] + ((s.k[2] * (LEAN[1] >> 2)) >> 14) + ((LEAN[2] * at(2 + f)) >> 14), b = TURN[1] + ((TURN[2] * at(4 + f)) >> 14);
+    const l = LEAN[0] + ((min(s.k[2], 32768) * LEAN[1]) >> 15) + ((max(s.k[2] - 32768, 0) * LEAN[2]) >> 15) + ((LEAN[3] * at(2 + f)) >> 14), b = TURN[1] + ((TURN[2] * at(4 + f)) >> 14);
     const ca = sine(a + 16384), sa = sine(a), c = sine(l + 16384), n = sine(l), cb = sine(b + 16384), sb = sine(b);
     const ex = f ? sa : -sa, ey = f ? -ca : ca, fx = -((n * ca) >> 14), fy = -((n * sa) >> 14), m = s.m, o = f * 9;
     s.e[f * 2] = ex, s.e[f * 2 + 1] = ey, s.c[f] = c; // the way along an edge
@@ -140,10 +140,10 @@ export function draw(display, params) {
     const a = (s.swing[6 + f] >>> 6) & 65535, c = (s.swing[8 + f] >>> 6) & 65535, b = f * 76;
     for (let i = 0; i < 76; i++) bow[b + i] = (((bend >> 2) * ((27525 * sine(a + i * 980) + 10486 * sine(i * 1878 + 65536 - c)) >> 14)) >> 14) + (bend >> 2);
   }
-  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1; // three rows of LEDs, and one more
+  const id = new Int32Array(196), far = new Int32Array(196), into = new Int32Array(196), much = slit ? 16 : 16 + MANY, half = slit >> 1, deep = DEEP - ((gone * 3) >> 7); // three rows of LEDs, and one more
   let row = 0, many0 = 0, many1 = 0;
   const see = (x, o, by0, by1) => { // what is met straight down from an LED: which plate, which side of it, how far down, and how far in from the plate's back. by looks past a plate's back edge
-    let hit = 8 << 16, end = DEEP, v0 = 0, left0 = 0;
+    let hit = 8 << 16, end = deep, v0 = 0, left0 = 0;
     for (let f = 0; f < 2 && end; f++) {
       const j = f * 3, q = ((e[f * 2] * (2 * x - 63) + e[f * 2 + 1] * (2 * row - 127)) >> 1) + 1228800, i = f * 76 + (q >> 15); // 75 LEDs in is the middle of the panel
       const a = ((at0[j + 2] + gx[j + 2] * x + gy[j + 2] * row) >> 4) + bow[i] + (((bow[i + 1] - bow[i]) * ((q >> 7) & 255)) >> 8) - (f ? by1 : by0) - (32768 - (THICK >> 1)), v = a & 65535;
@@ -153,7 +153,7 @@ export function draw(display, params) {
       let plate = a >> 16, side = t ? 2 : 3, out = (v * inv[j + 2]) >> 15;
       do { // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
         const b = u1 - ((r[j + 1] * t) >> 8) + lag[f * 32 + (plate & 31)], c = (b << MANY) - half, z = c & 65535;
-        const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + (((c >> 16) * 7 + plate * 11) & 1023)]) & 65535;
+        const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + (plate & 31)] + ((high[f * 1024 + (((c >> 16) * 7 + plate * 11) & 1023)] * (gone >> 2)) >> 14)) & 65535;
         if (z <= left + 64 && d <= TALL + 16) { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), end = t, v0 = v, left0 = clip((WANE - d) >> 1, t, DEEP - 1); break; }
         if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (14 + MANY)) + 1, side = 1;
         else t += (((d - TALL) * inv[j]) >> 14) + 1, side = 0;
