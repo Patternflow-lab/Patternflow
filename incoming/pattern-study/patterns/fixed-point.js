@@ -221,8 +221,8 @@ export function draw(display, params) {
   s.cool = 48 + clip(((512 - k2) * 90) >> 8, 0, 90); // the finer, the deeper the colour a stroke has from the start
   const few = min(div(786432, half), 256);
   s.share = (few * (few + 256)) >> 9, s.most = DUST[0] + ((k2 * k2 * DUST[1]) >> 16); // the longer they are the fewer there is room for
-  const calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + ((abs(k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
-  const lean = (16384 + ((wave(s, 4) * AWAY[3]) >> 14)) & 65535, near = 16384 + min(k3, 0), close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((max(k3, 0) * AWAY[1]) >> 14);
+  const near = 16384 + min(k3, 0), calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + (((k3 < 0 ? 16384 - ((near * (16384 - AWAY[2]) + ((near * near) >> 14) * AWAY[2]) >> 14) : k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
+  const lean = (16384 + ((wave(s, 4) * AWAY[3]) >> 14)) & 65535, close = ((((near * AWAY[2] + ((near * near) >> 14) * (16384 - AWAY[2])) >> 14) * AWAY[0]) >> 14) + ((max(k3, 0) * AWAY[1]) >> 14);
   const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
   s.ax = 2016 + (ax >> 2), s.ay = 4064 + (ay >> 2);
   const brief = div(BEND, mul(half * 2, size, 16777216) + 64); // as long as this, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
