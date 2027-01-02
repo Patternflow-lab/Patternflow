@@ -38,7 +38,7 @@ constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
-constexpr int32_t W = FRAME_W, H = FRAME_H, N = 384;  // how many points a sheet has
+constexpr int32_t W = FRAME_W, H = FRAME_H, N = 256, M = 16, C = 8;  // how many points a sheet has, and through how many of the sheets a stroke can be drawn, with the middle one
 constexpr float LOW_[4] = {-1.0f, 0.0f, 0.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
 // The sheet, 256 to an LED. It is twice as wide as the panel and half as high again. And one, where it has to be fine.
 constexpr int32_t WIDE = 32256, TALL = 48640, Q = 16777216;
@@ -57,20 +57,22 @@ constexpr int32_t KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 26
 // How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
 constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
 // How many points there are at most, 16 to one: so many at the low end of K2, and how many more for every 256th it is turned.
-constexpr int32_t DUST[2] = {3680, 5};
-// Half the width of the finest and the broadest stroke, 64 to an LED, and how far a stroke may swell from its middle, 2^24 to e times as far out.
-constexpr int32_t SMALL = 42, LARGE = 480, REACH = 36909875;
+constexpr int32_t DUST[2] = {2000, 2};
+// How much a piece of a stroke may bend: as long as it is, 64 to an LED, by how far it turns, 256 to a radian.
+constexpr int32_t BEND = 120000;
+// Half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out.
+constexpr int32_t SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875;
 struct Stop { int32_t at; uint32_t c[5]; };  // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
 constexpr Stop INK[5] = {{0, {0, 0, 0, 0, 0}}, {46, {0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c}}, {128, {0xa08264, 0x0050be, 0x1e14b4, 0xc31955, 0xa00a78}}, {204, {0xf2dcb9, 0x2896ff, 0x4646ff, 0xff5a87, 0xf03cb4}}, {255, {0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffd7d7, 0xffc8eb}}};
 
 float againK = 0.0f, weightK = 2.0f, pairK = 0.0f, turnK = 0.06f;  // where the Lab opens them
 
-static int32_t at_[4], on_, part_, turn_, spin_, run_, ox_, oy_, rest_, push_, left_;
+static int32_t at_[4], on_, part_, turn_, spin_, run_, ox_, oy_, rest_, push_, left_, sway_;
 static uint32_t seed_, ph_[5], drive_;
 static uint16_t px_[N], py_[N], keep_[LARGE / 4 + 1], less_[LARGE / 4 + 1];
 static uint32_t tone_[2048];  // how bright, 64 steps, and within each how far the sheets have slipped, 32
-static int32_t er_[17], ei_[17], gr_[17], gi_[17], grow_[17], lum_[17], blur_[17], when_[17];  // one sheet of each that a stroke is drawn through
-static int32_t sx_[17], sy_[17], sr_[17], sf_[17], sh_[17], sg_[17];  // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
+static int32_t er_[M + 1], ei_[M + 1], gr_[M + 1], gi_[M + 1], grow_[M + 1], lum_[M + 1], blur_[M + 1], when_[M + 1], along_[M + 1];  // one sheet of each that a stroke is drawn through
+static int32_t sx_[M + 1], sy_[M + 1], sr_[M + 1], sf_[M + 1], sh_[M + 1], sg_[M + 1];  // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
 static int32_t fat_, share_, fill_, most_, over_, cx_, cy_, side_;
 static uint16_t lit_[W * H];  // how bright an LED is, and in the low byte how far the sheets have slipped there
 
@@ -116,7 +118,7 @@ static void dye() {  // the colours for the way the sheets are wound
 
 void setup() {
   seed_ = esp_random();
-  on_ = part_ = spin_ = run_ = ox_ = oy_ = push_ = left_ = side_ = 0, rest_ = REST;
+  on_ = part_ = spin_ = run_ = ox_ = oy_ = push_ = left_ = sway_ = side_ = 0, rest_ = REST;
   for (int32_t i = 0; i < 4; i++) at_[i] = 0;
   for (int32_t i = 0; i < N; i++) {  // each point where it is farthest from those before it, so that the first few already lie evenly
     int32_t best = -1, x = 0, y = 0;
@@ -134,7 +136,7 @@ void setup() {
   for (int32_t i = 0; i < 5; i++) ph_[i] = (uint32_t)deal(65536) << 16;
   turn_ = deal(2) ? 943718 : -943718, drive_ = (uint32_t)deal(65536) << 16;
   for (int32_t i = SMALL >> 2; i <= LARGE / 4; i++) {  // how many of the points there is room for when they are this big, 16 to one
-    const int32_t n = least((10321920 + i * 322560) / (i * i * 16), 32000);
+    const int32_t n = least((6055526 + i * 189235) / (i * i * 16), 32000);
     keep_[i] = (uint16_t)n, less_[i] = (uint16_t)(1048576 / n);
   }
 }
@@ -144,11 +146,13 @@ void update(float dt, const InputFrame& input) {
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000;
+  const int32_t was = at_[3];
   for (int32_t i = 0; i < 4; i++) {
     PFParams::apply(input, i, knob[i], LOW_[i], HIGH_[i], (HIGH_[i] - LOW_[i]) / 48.0f);
     const int32_t to = PFMath::ifloor(*knob[i] * 65536.0f + 0.5f), d = to - at_[i];
     at_[i] = !on_ || mag(d) < 128 ? to : at_[i] + d * ms / (ms + 40);
   }
+  if (on_ && ms) sway_ += (least(mag(at_[3] - was) * 3 / ms, 4096) - sway_) * ms / (ms + 60);  // how fast K4 is being turned, 256 to a radian in a second
   on_ = 1;
   for (int32_t i = 0; i < 5; i++) ph_[i] += (uint32_t)(PACE[i] * ms);
   rest_ = least(rest_ + ms, REST);
@@ -182,7 +186,7 @@ static inline bool width(int32_t k, int32_t i, int32_t slip, int32_t edge) {  //
   return room > 0;
 }
 static void spot(int32_t k) {  // a round point of light. Where two meet the brighter is seen
-  const int32_t X = sx_[k], Y = sy_[k], full = sf_[k], hue = sh_[k], out = sr_[k] + 32, rim = 8192 / sr_[k];
+  const int32_t X = sx_[k], Y = sy_[k], full = (sf_[k] * 200) >> 8, hue = sh_[k], out = sr_[k] + 32, rim = 8192 / sr_[k];
   const int32_t x0 = most((X - out + 63) >> 6, 0), x1 = least((X + out) >> 6, W - 1), y0 = most((Y - out + 63) >> 6, 0), y1 = least((Y + out) >> 6, H - 1);
   for (int32_t y = y0; y <= y1; y++) {
     const int32_t dy = y * 64 - Y, rest = out * out - dy * dy;
@@ -200,32 +204,56 @@ static void stretch(int32_t k, int32_t n) {  // the stroke from sheet k to sheet
   if (!(sf_[k] | sf_[n]) || most(ax, ax + ex) < -out || least(ax, ax + ex) > W * 64 + out || most(ay, ay + ey) < -out || least(ay, ay + ey) > H * 64 + out) return;
   const bool tall = mag(ey) >= mag(ex);
   const int32_t ep = tall ? ey : ex, eq = tall ? ex : ey, ap = tall ? ay : ax, aq = tall ? ax : ay, run = mag(ep);
-  if (run < 24) return;
-  const int32_t over = 4194304 / far(ex, ey), up = (ep * over) >> 10, uq = (eq * over) >> 10, past = least(mag(uq) * 4 > mag(up) * 3 ? (out * 3) >> 2 : 32, run >> 1);  // which way it runs, 4096 to one. And it runs on past its ends where the next may go by columns and this by rows
+  const bool broad = out > BROAD;
+  if (run < most(24, out >> 3)) return;
+  const int32_t over = 4194304 / far(ex, ey), up = (ep * over) >> 10, uq = (eq * over) >> 10, on = (out >> 2) + 24, past = broad ? ((out * mag(uq) + on * mag(up)) >> 12) + 1 : least(mag(uq) * 4 > mag(up) * 3 ? (out * 3) >> 2 : 32, run >> 1);  // which way it runs, 4096 to one. And it runs on past its ends, for it bends there and the next may go by columns and this by rows
   const int32_t p0 = most((least(ap, ap + ep) - past + 63) >> 6, 0), p1 = least((most(ap, ap + ep) + past) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
   if (p0 > p1) return;
   const int32_t slope = eq * 4096 / ep, half = out * 4096 / mag(up) + 1, dt = (ep < 0 ? -1048576 : 1048576) / run, dc = up * 64, step = tall ? 1 : W, rim = 16384 / (sr_[k] + sr_[n]);
-  const int32_t wr = sr_[n] - sr_[k], wf = sf_[n] - sf_[k], wh = sh_[n] - sh_[k];
+  const int32_t wr = sr_[n] - sr_[k], wf = sf_[n] - sf_[k], from = along_[k], wa = along_[n] - from, wh = sh_[n] - sh_[k];
   const int32_t gaps = sg_[k] + sg_[n] + 1, rel = (sr_[k] + sr_[n]) * 2048 / gaps, lift = clip((rel - 110) * 4, 0, 256);  // how long a point is for how far it is to the next one, 256 to as long. Where they do not touch they are seen one by one
   const bool beads = lift < 256;
   int32_t fall = 0, blur = 0, wt = 0, soft = 0;
   if (beads) soft = least(rel, 400) + least(98304 / gaps, 400), fall = 16777216 / (soft * soft), blur = (blur_[k] + blur_[n]) >> 1, wt = (when_[n] - when_[k]) >> 8;
-  for (int32_t p = p0; p <= p1; p++) {
-    const int32_t dp = p * 64 - ap, t = clip((dp * dt) >> 10, -256, 1280), c = aq + ((dp * slope) >> 12), l = most((c - half + 63) >> 6, 0), m = least((c + half) >> 6, edge);
-    if (l > m) continue;
-    int32_t f = sf_[k] + ((wf * t) >> 10);
+  if (broad) {  // here it can be seen that the light does not change by rows but straight across the stroke. So it is worked out first, step by step from the one end to the other
+    int32_t light[50], wide[50], dyed[50];
+    const int32_t ends = least((on * over) >> 6, 16384), fine = run > 2048 ? 11 : run > 1024 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 18);
+    for (int32_t i = 0; i <= all; i++) {
+      const int32_t t = ((i << fine) + (1 << (fine - 1)) - ends) >> 6, some = clip(from + ((wa * t) >> 10), 0, 1024), r = least(sr_[k] + 32 + ((wr * t) >> 10), out);
+      int32_t dot = 256;
+      if (beads) {
+        const int32_t z = (((when_[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = most(256 - ((z * z * fall) >> 16), lift);
+        dot = w + (((96 - w) * blur) >> 8);
+      }
+      light[i] = (((clip(sf_[k] + ((wf * t) >> 10), 0, 256) * ((some * (1024 - some) * 25) >> 15)) >> 8) * dot) >> 8, wide[i] = r * r, dyed[i] = sh_[k] + ((wh * t) >> 10);
+    }
+    for (int32_t p = p0; p <= p1; p++) {
+      const int32_t dp = p * 64 - ap, c = aq + ((dp * slope) >> 12), l = most((c - half + 63) >> 6, 0), m = least((c + half) >> 6, edge), dq = l * 64 - aq;
+      uint16_t* o = lit_ + (tall ? p * W + l : l * W + p);
+      for (int32_t q = l, a = dq * up - dp * uq, g = mul(dp * up + dq * uq, over, 18) + ends; q <= m; q++, o += step, a += dc, g += dg) {
+        const uint32_t i = (uint32_t)(g >> fine);
+        if (i > (uint32_t)all) continue;
+        const int32_t e = a >> 12, was = *o;
+        *o = (uint16_t)most(was, ((least((most(wide[i] - e * e, 0) * rim) >> 12, 256) * light[i]) >> 8) * 256 + dyed[i]);
+      }
+    }
+    return;
+  }
+  const int32_t dp0 = p0 * 64 - ap;
+  for (int32_t p = p0, dp = dp0; p <= p1; p++, dp += 64) {
+    const int32_t t = (dp * dt) >> 10, some = from + ((wa * t) >> 10);
+    int32_t f = ((sf_[k] + ((wf * t) >> 10)) * ((some * (1024 - some) * 25) >> 15)) >> 8;
+    if (f < 4) continue;
     if (beads) {
       const int32_t z = (((when_[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = most(256 - ((z * z * fall) >> 16), lift);
       f = (f * (w + (((96 - w) * blur) >> 8))) >> 8;
     }
-    if (f <= 0) continue;
-    const int32_t r = sr_[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh_[k] + ((wh * t) >> 10);
+    const int32_t c = aq + ((dp * slope) >> 12), l = most((c - half + 63) >> 6, 0), m = least((c + half) >> 6, edge), r = sr_[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh_[k] + ((wh * t) >> 10), rise = rim * f, dq = l * 64 - aq;
     uint16_t* o = lit_ + (tall ? p * W + l : l * W + p);
-    for (int32_t q = l, a = (l * 64 - aq) * up - dp * uq; q <= m; q++, o += step, a += dc) {
-      const int32_t e = a >> 12, d = rest - e * e;
-      if (d <= 0) continue;
-      const int32_t v = ((least((d * rim) >> 12, 256) * f) >> 8) * 256 + h;
-      if (v > *o) *o = (uint16_t)v;
+    int32_t a = dq * up - dp * uq;
+    for (int32_t q = l; q <= m; q++, o += step, a += dc) {
+      const int32_t e = a >> 12, was = *o;
+      *o = (uint16_t)most(was, least((most(rest - e * e, 0) * rise) >> 20, f) * 256 + h);
     }
   }
 }
@@ -236,18 +264,20 @@ void draw() {
   const int32_t aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
   const int32_t half = least(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), REACH / ((swell >> 8) + 1));
   fat_ = 30 + ((k2 * 20) >> 8) + ((k2 * k2 * 14) >> 16);  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
-  const int32_t fine = clip(130 - fat_, 0, 48);  // how much of a fine one fades when it runs fast
-  share_ = least(786432 / half, 256), fill_ = 65536 / share_, most_ = DUST[0] + k2 * DUST[1];  // the longer they are the fewer there is room for
+  const int32_t fine = clip(130 - fat_, 0, 20), sway = fine * 2;  // how much of a fine one fades when it runs fast
+  const int32_t few = least(786432 / half, 256);
+  share_ = (few * (few + 256)) >> 9, fill_ = 65536 / share_, most_ = DUST[0] + k2 * DUST[1];  // the longer they are the fewer there is room for
   const int32_t ax = (((wave(0) * EYE[0] + wave(1) * EYE[1]) >> 14) * (20480 - k3)) >> 14, ay = ((EYE[2] + ((wave(2) * EYE[3] + wave(3) * EYE[4]) >> 14)) * (20480 - k3)) >> 14;
   const int32_t lean = (16384 + ((wave(4) * AWAY[1]) >> 14)) & 65535, close = ((16384 - k3) * AWAY[0]) >> 14;
   const int32_t cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14);  // one over the way from the one eye to the other
   cx_ = 2016 + (ax >> 2), cy_ = 4064 + (ay >> 2);
-  const int32_t M = clip((mul(half * 2, size, 24) + 255) >> 8, 1, 4) * 4, C = M / 2;  // through how many sheets a stroke is drawn, so that it bends by no more than a quarter of a radian from one to the next
+  const int32_t brief = BEND / (mul(half * 2, size, 24) + 64);  // as long as this, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
   const int32_t haste = least((mag(spin_) >> 8) * 230 / most(mag(turn_) >> 8, 64), 65535);  // how fast the pile is winding, 256 to as much again in a second
   for (int32_t k = 0; k <= M; k++) {
-    const int32_t t = (k - C) * half * 512 / M, along = k * 256 / M, g = mul(swell, t, 16), turned = mul(spin, t, 28);
-    blur_[k] = clip(mul(mag(t), haste, 16) - 200, 0, 256);  // what runs past too fast to follow
-    lum_[k] = (((along * (256 - along) * 200) >> 14) * (16384 - fine * blur_[k])) >> 14, when_[k] = t - run_ + 32768;
+    const int32_t t = (k - C) * half * 512 / M, g = mul(swell, t, 16), turned = mul(spin, t, 28);
+    const int32_t swept = clip(mul(mag(t), sway_, 16) - 200, 0, 256);
+    blur_[k] = most(clip(mul(mag(t), haste, 16) - 200, 0, 256), swept);  // what runs past too fast to follow
+    lum_[k] = (16384 - fine * blur_[k] - sway * swept) >> 6, along_[k] = k * 1024 / M, when_[k] = t - run_ + 32768;
     int32_t e = Q;
     for (int32_t n = 9; n; n--) e = Q + mul(e, g, 24) / n;
     const int32_t er = mul(e, sine(turned + 16384), 14), ei = mul(e, sine(turned), 14);
@@ -273,7 +303,7 @@ void draw() {
     if (!room) continue;  // where it is broadest is never at its ends
     const int32_t left = least(X, least(sx_[0], sx_[M])), right = most(X, most(sx_[0], sx_[M])), top = least(Y, least(sy_[0], sy_[M])), low = most(Y, most(sy_[0], sy_[M])), span = most(right - left, low - top), pad = 600 + (span >> 2);
     if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
-    const int32_t hop = span < 170 ? least(C, 4) : span < 640 ? 2 : 1;  // a small one needs fewer
+    const int32_t hop = span < brief ? 8 : span < brief * 4 ? 4 : span < brief * 16 ? 2 : 1;
     for (int32_t k = hop; k < M; k += hop) if (k != C) place(x, y, k), width(k, i, slip, dim);
     if (sf_[C] && span < sr_[C] * 8) spot(C);
     for (int32_t k = 0; k < M; k += hop) stretch(k, k + hop);
@@ -283,7 +313,6 @@ void draw() {
   const uint16_t* o = lit_;
   for (int32_t y = 0; y < H; y++) for (int32_t x = 0; x < W; x++, o++) {
     const int32_t v = *o;
-    if (v < 1024) continue;  // setFrame has made it black
     const uint32_t c = tone_[((v >> 5) & 2016) + ((v >> 3) & 31)];
     PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
   }

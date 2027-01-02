@@ -27,7 +27,7 @@
 //
 // Knob 1: TODO
 
-const W = 64, H = 128, N = 384; // how many points a sheet has
+const W = 64, H = 128, N = 256, M = 16, C = 8; // how many points a sheet has, and through how many of the sheets a stroke can be drawn, with the middle one
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
@@ -43,18 +43,19 @@ const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go,
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
 const KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 2600000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
-const DUST = [3680, 5]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more for every 256th it is turned
-const SMALL = 42, LARGE = 480, REACH = 36909875; // half the width of the finest and the broadest stroke, 64 to an LED, and how far a stroke may swell from its middle, 2^24 to e times as far out
+const DUST = [2000, 2]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more for every 256th it is turned
+const BEND = 120000; // how much a piece of a stroke may bend: as long as it is, 64 to an LED, by how far it turns, 256 to a radian
+const SMALL = 42, LARGE = 480, BROAD = 144, REACH = 36909875; // half the width of the finest and the broadest stroke, 64 to an LED, from where on it is a broad one, and how far a stroke may swell from its middle, 2^24 to e times as far out
 const INK = [[0, 0, 0, 0, 0, 0], [46, 0x281a12, 0x00123c, 0x08003c, 0x3c0614, 0x34002c], [128, 0xa08264, 0x0050be, 0x1e14b4, 0xc31955, 0xa00a78], [204, 0xf2dcb9, 0x2896ff, 0x4646ff, 0xff5a87, 0xf03cb4], [255, 0xfffaf0, 0xd7f0ff, 0xc8c8ff, 0xffd7d7, 0xffc8eb]]; // how bright, and what colour: where the sheets lie close, then where they have slipped some way and where they have slipped far when they are wound to the left, and the same to the right
 
 export function setup(params) {
   const s = params.st = {
     at: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     px: new Uint16Array(N), py: new Uint16Array(N), 
-    er: new Int32Array(17), ei: new Int32Array(17), gr: new Int32Array(17), gi: new Int32Array(17), grow: new Int32Array(17), lum: new Int32Array(17), blur: new Int32Array(17), when: new Int32Array(17), // one sheet of each that a stroke is drawn through
-    sx: new Int32Array(17), sy: new Int32Array(17), sr: new Int32Array(17), sf: new Int32Array(17), sh: new Int32Array(17), sg: new Int32Array(17), // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
-    ph: new Float64Array(5), turn: 0, spin: 0, drive: 0, run: 0, ox: 0, oy: 0, rest: REST, push: 0, left: 0,
-    keep: new Uint16Array(LARGE / 4 + 1), less: new Uint16Array(LARGE / 4 + 1), tone: new Uint32Array(2048), side: 0, lit: new Uint16Array(W * H),
+    er: new Int32Array(M + 1), ei: new Int32Array(M + 1), gr: new Int32Array(M + 1), gi: new Int32Array(M + 1), grow: new Int32Array(M + 1), lum: new Int32Array(M + 1), blur: new Int32Array(M + 1), when: new Int32Array(M + 1), along: new Int32Array(M + 1), // one sheet of each that a stroke is drawn through
+    sx: new Int32Array(M + 1), sy: new Int32Array(M + 1), sr: new Int32Array(M + 1), sf: new Int32Array(M + 1), sh: new Int32Array(M + 1), sg: new Int32Array(M + 1), // where a stroke runs, how broad, how bright, what colour, and how far the sheets slip there
+    ph: new Float64Array(5), turn: 0, spin: 0, drive: 0, run: 0, ox: 0, oy: 0, rest: REST, push: 0, left: 0, sway: 0,
+    keep: new Uint16Array(LARGE / 4 + 1), less: new Uint16Array(LARGE / 4 + 1), tone: new Uint32Array(2048), side: 0, light: new Int32Array(50), wide: new Int32Array(50), dyed: new Int32Array(50), lit: new Uint16Array(W * H),
   };
   for (let i = 0; i < N; i++) { // each point where it is farthest from those before it, so that the first few already lie evenly
     let most = -1, x = 0, y = 0;
@@ -72,7 +73,7 @@ export function setup(params) {
   for (let i = 0; i < 5; i++) s.ph[i] = deal(s, 65536) * 65536;
   s.turn = deal(s, 2) ? 943718 : -943718, s.drive = deal(s, 65536) * 65536;
   for (let i = SMALL >> 2; i <= LARGE / 4; i++) { // how many of the points there is room for when they are this big, 16 to one
-    s.keep[i] = min(div(10321920 + i * 322560, i * i * 16), 32000), s.less[i] = div(1048576, s.keep[i]);
+    s.keep[i] = min(div(6055526 + i * 189235, i * i * 16), 32000), s.less[i] = div(1048576, s.keep[i]);
   }
 }
 function deal(s, n) { // chance, from 0 to n - 1
@@ -112,10 +113,12 @@ export function update(dt, input, params) {
   s.part += clip(floor(dt * 1000000 + 0.5), 0, 100000);
   const ms = div(s.part, 1000);
   s.part -= ms * 1000;
+  const was = at[3];
   for (let i = 0; i < 4; i++) {
     const to = floor(clip(knob[i] ?? [0, 2, 0, 0.06][i], LOW[i], HIGH[i]) * 65536 + 0.5), d = to - at[i];
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
+  if (s.on && ms) s.sway += div((min(div(abs(at[3] - was) * 3, ms), 4096) - s.sway) * ms, ms + 60); // how fast K4 is being turned, 256 to a radian in a second
   s.on = 1;
   for (let i = 0; i < 5; i++) s.ph[i] = (s.ph[i] + PACE[i] * ms) % 4294967296;
   s.rest = min(s.rest + ms, REST);
@@ -148,7 +151,7 @@ function width(s, k, i, slip, edge) { // how broad it is there, how bright and w
   return room > 0;
 }
 function spot(s, k) { // a round point of light. Where two meet the brighter is seen
-  const X = s.sx[k], Y = s.sy[k], full = s.sf[k], hue = s.sh[k], out = s.sr[k] + 32, rim = div(8192, s.sr[k]), lit = s.lit;
+  const X = s.sx[k], Y = s.sy[k], full = (s.sf[k] * 200) >> 8, hue = s.sh[k], out = s.sr[k] + 32, rim = div(8192, s.sr[k]), lit = s.lit;
   const x0 = max((X - out + 63) >> 6, 0), x1 = min((X + out) >> 6, W - 1), y0 = max((Y - out + 63) >> 6, 0), y1 = min((Y + out) >> 6, H - 1);
   for (let y = y0; y <= y1; y++) {
     const dy = y * 64 - Y, rest = out * out - dy * dy;
@@ -163,29 +166,43 @@ function spot(s, k) { // a round point of light. Where two meet the brighter is 
 function stretch(s, k, n) { // the stroke from sheet k to sheet n, LED by LED along the way it mostly goes. It gets broader, brighter and bluer evenly as it does
   const { sx, sy, sr, sf, sh, sg, lit } = s, ax = sx[k], ay = sy[k], ex = sx[n] - ax, ey = sy[n] - ay, out = max(sr[k], sr[n]) + 32;
   if (!(sf[k] | sf[n]) || max(ax, ax + ex) < -out || min(ax, ax + ex) > W * 64 + out || max(ay, ay + ey) < -out || min(ay, ay + ey) > H * 64 + out) return;
-  const tall = abs(ey) >= abs(ex), ep = tall ? ey : ex, eq = tall ? ex : ey, ap = tall ? ay : ax, aq = tall ? ax : ay, long = abs(ep);
-  if (long < 24) return;
-  const over = div(4194304, far(ex, ey)), up = (ep * over) >> 10, uq = (eq * over) >> 10, past = min(abs(uq) * 4 > abs(up) * 3 ? (out * 3) >> 2 : 32, long >> 1); // which way it runs, 4096 to one. And it runs on past its ends where the next may go by columns and this by rows
+  const tall = abs(ey) >= abs(ex), ep = tall ? ey : ex, eq = tall ? ex : ey, ap = tall ? ay : ax, aq = tall ? ax : ay, long = abs(ep), broad = out > BROAD;
+  if (long < max(24, out >> 3)) return;
+  const over = div(4194304, far(ex, ey)), up = (ep * over) >> 10, uq = (eq * over) >> 10, on = (out >> 2) + 24, past = broad ? ((out * abs(uq) + on * abs(up)) >> 12) + 1 : min(abs(uq) * 4 > abs(up) * 3 ? (out * 3) >> 2 : 32, long >> 1); // which way it runs, 4096 to one. And it runs on past its ends, for it bends there and the next may go by columns and this by rows
   const p0 = max((min(ap, ap + ep) - past + 63) >> 6, 0), p1 = min((max(ap, ap + ep) + past) >> 6, (tall ? H : W) - 1), edge = (tall ? W : H) - 1;
   const slope = div(eq * 4096, ep), half = div(out * 4096, abs(up)) + 1, dt = div(ep < 0 ? -1048576 : 1048576, long), dc = up * 64, step = tall ? 1 : W, rim = div(16384, sr[k] + sr[n]);
-  const wr = sr[n] - sr[k], wf = sf[n] - sf[k], wh = sh[n] - sh[k];
+  const wr = sr[n] - sr[k], wf = sf[n] - sf[k], from = s.along[k], wa = s.along[n] - from, wh = sh[n] - sh[k];
   const rel = div((sr[k] + sr[n]) * 2048, sg[k] + sg[n] + 1), lift = clip((rel - 110) * 4, 0, 256), soft = min(rel, 400) + min(div(98304, sg[k] + sg[n] + 1), 400), fall = div(16777216, soft * soft), blur = (s.blur[k] + s.blur[n]) >> 1, wt = (s.when[n] - s.when[k]) >> 8; // how long a point is for how far it is to the next one, 256 to as long. Where they do not touch they are seen one by one
+  if (broad) { // here it can be seen that the light does not change by rows but straight across the stroke. So it is worked out first, step by step from the one end to the other
+    const ends = min((on * over) >> 6, 16384), fine = long > 2048 ? 11 : long > 1024 ? 12 : 13, all = (65536 + ends * 2) >> fine, dg = mul(uq * 64, over, 262144), { light, wide, dyed } = s;
+    for (let i = 0; i <= all; i++) {
+      const t = ((i << fine) + (1 << (fine - 1)) - ends) >> 6, some = clip(from + ((wa * t) >> 10), 0, 1024), r = min(sr[k] + 32 + ((wr * t) >> 10), out), z = (((s.when[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = max(256 - ((z * z * fall) >> 16), lift);
+      light[i] = (((clip(sf[k] + ((wf * t) >> 10), 0, 256) * ((some * (1024 - some) * 25) >> 15)) >> 8) * (lift < 256 ? w + (((96 - w) * blur) >> 8) : 256)) >> 8, wide[i] = r * r, dyed[i] = sh[k] + ((wh * t) >> 10);
+    }
+    for (let p = p0; p <= p1; p++) {
+      const dp = p * 64 - ap, c = aq + ((dp * slope) >> 12), l = max((c - half + 63) >> 6, 0), m = min((c + half) >> 6, edge), dq = l * 64 - aq;
+      for (let q = l, o = tall ? p * W + l : l * W + p, a = dq * up - dp * uq, g = mul(dp * up + dq * uq, over, 262144) + ends; q <= m; q++, o += step, a += dc, g += dg) {
+        const i = g >> fine;
+        if (i < 0 || i > all) continue;
+        const e = a >> 12;
+        lit[o] = max(lit[o], ((min((max(wide[i] - e * e, 0) * rim) >> 12, 256) * light[i]) >> 8) * 256 + dyed[i]);
+      }
+    }
+    return;
+  }
   for (let p = p0; p <= p1; p++) {
-    const dp = p * 64 - ap, t = clip((dp * dt) >> 10, -256, 1280), c = aq + ((dp * slope) >> 12), l = max((c - half + 63) >> 6, 0), m = min((c + half) >> 6, edge);
-    if (l > m) continue;
-    let f = sf[k] + ((wf * t) >> 10);
+    const dp = p * 64 - ap, t = (dp * dt) >> 10, some = from + ((wa * t) >> 10);
+    let f = ((sf[k] + ((wf * t) >> 10)) * ((some * (1024 - some) * 25) >> 15)) >> 8; // it comes up from nothing at the one end and goes down to nothing at the other
+    if (f < 4) continue;
     if (lift < 256) {
       const z = (((s.when[k] >> 8) + ((wt * t) >> 10)) & 255) - 128, w = max(256 - ((z * z * fall) >> 16), lift);
       f = (f * (w + (((96 - w) * blur) >> 8))) >> 8;
     }
-    if (f <= 0) continue;
-    const r = sr[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh[k] + ((wh * t) >> 10);
-    let o = tall ? p * W + l : l * W + p, a = (l * 64 - aq) * up - dp * uq;
+    const c = aq + ((dp * slope) >> 12), l = max((c - half + 63) >> 6, 0), m = min((c + half) >> 6, edge), r = sr[k] + 32 + ((wr * t) >> 10), rest = r * r, h = sh[k] + ((wh * t) >> 10), rise = rim * f, dq = l * 64 - aq;
+    let o = tall ? p * W + l : l * W + p, a = dq * up - dp * uq;
     for (let q = l; q <= m; q++, o += step, a += dc) {
-      const e = a >> 12, d = rest - e * e;
-      if (d <= 0) continue;
-      const v = ((min((d * rim) >> 12, 256) * f) >> 8) * 256 + h;
-      if (v > lit[o]) lit[o] = v;
+      const e = a >> 12;
+      lit[o] = max(lit[o], min((max(rest - e * e, 0) * rise) >> 20, f) * 256 + h);
     }
   }
 }
@@ -195,18 +212,20 @@ export function draw(display, params) {
   const k1 = at[0] >> 2, k2 = at[1] >> 8, k3 = at[2] >> 2, k4 = at[3] >> 2;
   const aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
   const half = min(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), div(REACH, (swell >> 8) + 1));
-  const fat = s.fat = 30 + ((k2 * 20) >> 8) + ((k2 * k2 * 14) >> 16), fine = clip(130 - fat, 0, 48); // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
-  s.share = min(div(786432, half), 256), s.fill = div(65536, s.share), s.most = DUST[0] + k2 * DUST[1]; // the longer they are the fewer there is room for
+  const fat = s.fat = 30 + ((k2 * 20) >> 8) + ((k2 * k2 * 14) >> 16), fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
+  const few = min(div(786432, half), 256);
+  s.share = (few * (few + 256)) >> 9, s.fill = div(65536, s.share), s.most = DUST[0] + k2 * DUST[1]; // the longer they are the fewer there is room for
   const ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * (20480 - k3)) >> 14, ay = ((EYE[2] + ((wave(s, 2) * EYE[3] + wave(s, 3) * EYE[4]) >> 14)) * (20480 - k3)) >> 14;
   const lean = (16384 + ((wave(s, 4) * AWAY[1]) >> 14)) & 65535, close = ((16384 - k3) * AWAY[0]) >> 14;
   const cx = (sine(lean + 16384) * close) >> 14, cy = -((sine(lean) * close) >> 14); // one over the way from the one eye to the other
   s.ax = 2016 + (ax >> 2), s.ay = 4064 + (ay >> 2);
-  const M = clip((mul(half * 2, size, 16777216) + 255) >> 8, 1, 4) * 4, C = M / 2; // through how many sheets a stroke is drawn, so that it bends by no more than a quarter of a radian from one to the next
+  const brief = div(BEND, mul(half * 2, size, 16777216) + 64); // as long as this, 64 to an LED, a stroke can be drawn in two pieces, four times as long in four
   const haste = min(div((abs(s.spin) >> 8) * 230, max(abs(s.turn) >> 8, 64)), 65535); // how fast the pile is winding, 256 to as much again in a second
   for (let k = 0; k <= M; k++) {
-    const t = div((k - C) * half * 512, M), along = div(k * 256, M), g = mul(swell, t, 65536), turned = mul(spin, t, 268435456);
-    s.blur[k] = clip(mul(abs(t), haste, 65536) - 200, 0, 256); // what runs past too fast to follow
-    s.lum[k] = (((along * (256 - along) * 200) >> 14) * (16384 - fine * s.blur[k])) >> 14, s.when[k] = t - s.run + 32768;
+    const t = div((k - C) * half * 512, M), g = mul(swell, t, 65536), turned = mul(spin, t, 268435456);
+    const swept = clip(mul(abs(t), s.sway, 65536) - 200, 0, 256);
+    s.blur[k] = max(clip(mul(abs(t), haste, 65536) - 200, 0, 256), swept); // what runs past too fast to follow
+    s.lum[k] = (16384 - fine * s.blur[k] - sway * swept) >> 6, s.along[k] = div(k * 1024, M), s.when[k] = t - s.run + 32768;
     let e = Q;
     for (let n = 9; n; n--) e = Q + div(mul(e, g, Q), n);
     const er = mul(e, sine(turned + 16384), 16384), ei = mul(e, sine(turned), 16384);
@@ -229,7 +248,7 @@ export function draw(display, params) {
     if (!room) continue; // where it is broadest is never at its ends
     const left = min(X, sx[0], sx[M]), right = max(X, sx[0], sx[M]), top = min(Y, sy[0], sy[M]), low = max(Y, sy[0], sy[M]), span = max(right - left, low - top), pad = 600 + (span >> 2);
     if (right < -pad || left > W * 64 + pad || low < -pad || top > H * 64 + pad) continue;
-    const hop = span < 170 ? min(C, 4) : span < 640 ? 2 : 1; // a small one needs fewer
+    const hop = span < brief ? 8 : span < brief * 4 ? 4 : span < brief * 16 ? 2 : 1;
     for (let k = hop; k < M; k += hop) if (k !== C) place(s, x, y, k), width(s, k, i, slip, dim);
     if (sf[C] && span < sr[C] * 8) spot(s, C);
     for (let k = 0; k < M; k += hop) stretch(s, k, k + hop);
