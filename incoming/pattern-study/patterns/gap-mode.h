@@ -16,9 +16,9 @@
 // as its light gets along the row, and all of it is sums of whole numbers, with
 // a root and one over it from two tables. The slabs themselves are cut sharp at
 // every LED. Along a row it is worked out where the inside of one begins and
-// ends, so that only the LEDs on its edge are looked at. What moves them is
+// ends, so that with K3 down only the LEDs on its edge are looked at. What moves them is
 // two steps to a frame, and two slabs touch at three or five places along the
-// sides that look at each other. No floats in the drawing. 23.5 KB of statics,
+// sides that look at each other. No floats in the drawing. 26.1 KB of statics,
 // no PFMem.
 
 #pragma once
@@ -86,6 +86,7 @@ struct Seen {  // what is near enough to be seen, and where its middle is from t
   int32_t cu, su, cv, sv;  // along a row, where its long middle line crosses and where the short one does, 65536 to an LED, and how far both move on from row to row
   int32_t lu, lv, gu, gv, iu, iv, from;  // how far to both sides of those its light goes, its edge and what is all behind it and lit in full with K3, and how far in from its faces that light begins
   int32_t y0, y1;  // the rows it is in
+  int32_t pa, pb, rise;  // how bright it is by itself for either lamp, and how fast that grows from its faces in
 };
 constexpr int32_t ROOM = 96;
 static Body b_[N];
@@ -101,7 +102,8 @@ static int16_t glow_[REACH[0] + REACH[1] + 1], bright_[513], half_[257];
 static uint32_t tone_[2][561];
 constexpr int32_t G = (W >> 2) + 1;  // the light is found at every fourth LED of every fourth row
 static int32_t la_[2][G], lb_[2][G], S_[G], X_[G], Y_[G], L_[G], E_[G], D_[G], one_[G], pair_[G];
-static int16_t cover_[4][W + 1], deep_[4][W + 1], whole_[4][W + 1];  // how much of each LED of four rows is behind the edges of bodies, how much of it is far enough inside one to be lit with K3, and where what is all behind one begins and ends
+static int16_t fa_[4][W + 1], fb_[4][W + 1];  // how bright the slabs are there by themselves
+static int16_t cover_[4][W + 1], thru_[4][W + 1], whole_[4][W + 1];  // how much of each LED of four rows is behind the edges of bodies, how much of the light comes through there with K3 up, and where what is all behind one begins and ends
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -186,9 +188,13 @@ static inline int32_t off(const Part& b, int32_t u, int32_t v) {
   if (qx > 0 && qy > 0) return root((uint32_t)qx * (uint32_t)qx + (uint32_t)qy * (uint32_t)qy) - b.R;
   return most(qx, qy) - b.R;
 }
-static inline void edge_at(const Part& b, int32_t u, int32_t v, int32_t from, int16_t& cover, int16_t& deep) {
-  const int32_t d = off(b, u, v);
-  cover += clip(128 - d, 0, 256), deep = (int16_t)most(deep, least(256, -d - from));
+static inline __attribute__((always_inline)) void fill_at(const Seen& s, int32_t u, int32_t v, int32_t keep, int16_t& cover, int16_t& thru, int16_t& fa, int16_t& fb) {  // and how bright that one is there. Along its middle it is brightest
+  const int32_t d = off(*s.b, u, v), in = clip(-d - s.from, 0, 256);
+  if (d >= 128) return;
+  cover = 1, thru = (int16_t)(thru + ((((keep * in) >> 8) - thru) * least(256, 128 - d) >> 8));
+  if (!in) return;
+  const int32_t h = (in * (106 + ((most(0, s.b->B - mag(v)) * s.rise) >> 12))) >> 8;
+  fa = (int16_t)most(fa, (s.pa * h) >> 8), fb = (int16_t)most(fb, (s.pb * h) >> 8);
 }
 static inline __attribute__((always_inline)) int32_t look(const Part& b, int32_t u, int32_t v, int32_t far, int32_t R, int32_t side, int32_t whole, int32_t in_, Face& face) {  // a half that is still whole with the other one has no face on that side yet, and no corners there
   const int32_t near = v * side;
@@ -391,9 +397,18 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
   }
 }
 
+static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, int32_t a, int32_t b) {  // one LED, from how bright it is for either lamp
+  const uint32_t pa = tone_[0][a], pb = tone_[1][b];
+  if (!(pa | pb)) return;
+  uint32_t p = pa + pb - ((uint32_t)(least((pa >> 10) & 255, (pb >> 10) & 255) >> 1) << 10);
+  const uint32_t over = p & 0x10040100u;
+  p |= over - (over >> 8);
+  PFCanvas::setPixel(x, y, (uint8_t)(p >> 20), (uint8_t)(p >> 10), (uint8_t)p);
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3, keep = span(inn, 65536 - ((k3 * 96) >> 8));  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = (o.loud * least(UP, o.age) * (300 - ((k_[3] * 2) >> 10)) / (UP << 8) * least(256, most(0, LAST - o.age))) >> 8;  // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
@@ -403,25 +418,26 @@ void draw() {
   for (int32_t k = 0; k < N * 2; k += 3 - two_) {
     const Part& b = p_[k];
     const int32_t ca = mag(b.c), na = mag(b.n), ex = ((b.A * ca + b.B * na) >> 14) + 128, ey = ((b.A * na + b.B * ca) >> 14) + 128;  // how far it goes to the side and up
+    const int32_t c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), f = ((160 + least(hold_, b_[k >> 1].held) * 420 / hold_) * (k3 >> 4)) >> 12;  // and with K3 up every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
     for (int32_t y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (int32_t x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8)  // it can come in on one side while it leaves on the other
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];
         s.b = &b, s.x = x, s.y = y, s.ex = ex, s.ey = ey, s.soft = (least(256, (b.B * 3) >> (3 - two_)) * dim_) >> 8, s.side = two_ < 2 ? 0 : k & 1 ? -1 : 1, s.mid = b_[k >> 1].Q;
-        s.y0 = (y - ey + 247) >> 8, s.y1 = (y + ey + 8) >> 8, s.from = ((b.B * (still >> 4)) >> 12) - 128;
+        s.y0 = (y - ey + 247) >> 8, s.y1 = (y + ey + 8) >> 8, s.from = ((b.B * (still >> 4)) >> 12) - 128, s.pa = (f * half_[p]) >> 8, s.pb = (f * half_[256 - p]) >> 8, s.rise = 614400 / most(1, b.B);
         if (x + ex > -8 && x - ex < W * 256 + 8 && s.y0 < H && s.y1 >= 0) seen[shown++] = &s;
-        const int32_t in = (inn ? s.from + 256 : 128) + 8 + ((b.R * 77) >> 8);
+        const int32_t in = (k3 ? s.from + 256 : 128) + 8 + ((b.R * 77) >> 8);
         s.cu = s.cv = s.su = s.sv = 0, s.lu = s.lv = s.gu = s.gv = 1 << 30, s.iu = s.iv = -1;
         if (ca >= 256) s.su = -b.n * 65536 / b.c, s.cu = x * 256 - span(y * 256, s.su), s.lu = span((b.A + far + 8) * 256, 1073741824 / ca), s.gu = span((b.A + 136) * 256, 1073741824 / ca), s.iu = b.A > in ? span((b.A - in) * 256, 1073741824 / ca) : -1;
         if (na >= 256) s.sv = b.c * 65536 / b.n, s.cv = x * 256 - span(y * 256, s.sv), s.lv = span((b.B + far + 8) * 256, 1073741824 / na), s.gv = span((b.B + 136) * 256, 1073741824 / na), s.iv = b.B > in ? span((b.B - in) * 256, 1073741824 / na) : -1;
       }
   }
-  int16_t weigh[257];  // how much of the light is seen where one is so far behind a body
-  for (int32_t c = 0; c <= 256; c++) weigh[c] = (int16_t)(out + (((inn - out) * c) >> 8));
   row(0, la_[1], lb_[1], lx, ly);
   for (int32_t y4 = 0, top = 0; y4 < H; y4 += 4) {  // four rows at a time, between one row of light and the next
     top ^= 1, row(y4 + 4, la_[top ^ 1], lb_[top ^ 1], lx, ly);
-    memset(cover_, 0, sizeof cover_), memset(deep_, 0, sizeof deep_), memset(whole_, 0, sizeof whole_);
-    for (int32_t n = 0; n < shown; n++) {  // how much of each LED is behind a body. Only along its edge is it looked at
+    memset(cover_, 0, sizeof cover_), memset(whole_, 0, sizeof whole_);
+    if (k3) for (auto& row : thru_) for (auto& t : row) t = (int16_t)out;
+    if (k3) memset(fa_, 0, sizeof fa_), memset(fb_, 0, sizeof fb_);
+    for (int32_t n = 0; n < shown; n++) {  // how much of each LED is behind a body. Only along its edge is it looked at, or all over with K3 up
       const Seen& s = *seen[n];
       const int32_t r0 = most(0, s.y0 - y4), r1 = least(3, s.y1 - y4);
       if (r0 > r1) continue;
@@ -433,36 +449,51 @@ void draw() {
         if (i0 > i1) continue;
         int32_t j0 = most(i0, (most(cu - s.iu, cv - s.iv) + 65535) >> 16), j1 = least(i1, least(cu + s.iu, cv + s.iv) >> 16);
         if (j0 > j1) j0 = i1 + 1, j1 = i1;
-        whole_[r][j0] += 256, whole_[r][j1 + 1] -= 256;  // it adds up along the row
         int32_t u = (i0 * 256 - s.x) * b.c + py * b.n, v = py * b.c - (i0 * 256 - s.x) * b.n;
-        for (int32_t i = i0; i < j0; i++, u += du, v -= dv) edge_at(b, u >> 14, v >> 14, s.from, cover_[r][i], deep_[r][i]);
-        u += (j1 + 1 - j0) * du, v -= (j1 + 1 - j0) * dv;
-        for (int32_t i = j1 + 1; i <= i1; i++, u += du, v -= dv) edge_at(b, u >> 14, v >> 14, s.from, cover_[r][i], deep_[r][i]);
+        if (!k3) {
+          whole_[r][j0] += 256, whole_[r][j1 + 1] -= 256;  // it adds up along the row
+          for (int32_t i = i0; i < j0; i++, u += du, v -= dv) cover_[r][i] += clip(128 - off(b, u >> 14, v >> 14), 0, 256);
+          u += (j1 + 1 - j0) * du, v -= (j1 + 1 - j0) * dv;
+          for (int32_t i = j1 + 1; i <= i1; i++, u += du, v -= dv) cover_[r][i] += clip(128 - off(b, u >> 14, v >> 14), 0, 256);
+          continue;
+        }
+        int16_t *const fa = fa_[r], *const fb = fb_[r];
+        for (int32_t i = i0; i < j0; i++, u += du, v -= dv) fill_at(s, u >> 14, v >> 14, keep, cover_[r][i], thru_[r][i], fa[i], fb[i]);
+        for (int32_t i = j0; i <= j1; i++, u += du, v -= dv) {
+          const int32_t h = 106 + (((b.B - mag(v >> 14)) * s.rise) >> 12);
+          cover_[r][i] = 1, thru_[r][i] = (int16_t)keep, fa[i] = (int16_t)most(fa[i], (s.pa * h) >> 8), fb[i] = (int16_t)most(fb[i], (s.pb * h) >> 8);
+        }
+        for (int32_t i = most(i0, j1 + 1); i <= i1; i++, u += du, v -= dv) fill_at(s, u >> 14, v >> 14, keep, cover_[r][i], thru_[r][i], fa[i], fb[i]);
       }
     }
     const int32_t *const pa = la_[top], *const pb = lb_[top], *const na = la_[top ^ 1], *const nb = lb_[top ^ 1];
     for (int32_t r = 0; r < 4; r++) {
-      const int16_t *const cover = cover_[r], *const deep = deep_[r], *const whole = whole_[r];
+      const int16_t *const cover = cover_[r], *const thru = thru_[r], *const whole = whole_[r], *const fa = fa_[r], *const fb = fb_[r];
       int32_t sum = 0, a1 = pa[0] * (4 - r) + na[0] * r, b1 = pb[0] * (4 - r) + nb[0] * r;
       for (int32_t x = 0; x < W; x += 4) {
         const int32_t i = (x >> 2) + 1, a0 = a1, b0 = b1;
         a1 = pa[i] * (4 - r) + na[i] * r, b1 = pb[i] * (4 - r) + nb[i] * r;
-        const bool even = !(whole[x] | whole[x + 1] | whole[x + 2] | whole[x + 3]), dark = (a0 | a1 | b0 | b1) < 4096;
-        if (dark || (even && (sum ? !inn : !out && !(cover[x] | cover[x + 1] | cover[x + 2] | cover[x + 3])))) {  // nothing to see here
+        const int32_t da = a1 - a0, db = b1 - b0;
+        int32_t a = a0 * 4, b = b0 * 4;
+        const bool clear = !(cover[x] | cover[x + 1] | cover[x + 2] | cover[x + 3]);
+        if (k3) {
+          if (!clear) for (int32_t j = x; j < x + 4; j++, a += da, b += db) {
+            const int32_t w = thru[j];
+            put(j, y4 + r, least(560, (((a >> 12) * w) >> 9) + fa[j]), least(560, (((b >> 12) * w) >> 9) + fb[j]));
+          }
+          else if (out) for (int32_t j = x; j < x + 4; j++, a += da, b += db) put(j, y4 + r, ((a >> 12) * out) >> 9, ((b >> 12) * out) >> 9);
+          continue;
+        }
+        const bool even = !(whole[x] | whole[x + 1] | whole[x + 2] | whole[x + 3]);
+        if ((a0 | a1 | b0 | b1) < 4096 || (even && sum)) {  // nothing to see here
           if (!even) sum += whole[x] + whole[x + 1] + whole[x + 2] + whole[x + 3];
           continue;
         }
-        const int32_t da = a1 - a0, db = b1 - b0;
-        for (int32_t j = x, a = a0 * 4, b = b0 * 4; j < x + 4; j++, a += da, b += db) {
+        if (even && clear) for (int32_t j = x; j < x + 4; j++, a += da, b += db) put(j, y4 + r, a >> 13, b >> 13);
+        else for (int32_t j = x; j < x + 4; j++, a += da, b += db) {
           sum += whole[j];
-          const int32_t c = least(256, cover[j] + sum);
-          const int32_t w = sum || !inn ? weigh[c] : out + ((((inn * deep[j]) >> 8) - out) * c >> 8);
-          const uint32_t pa = tone_[0][((a >> 12) * w) >> 9], pb = tone_[1][((b >> 12) * w) >> 9];
-          if (!(pa | pb)) continue;
-          uint32_t p = pa + pb - ((uint32_t)(least((pa >> 10) & 255, (pb >> 10) & 255) >> 1) << 10);
-          const uint32_t over = p & 0x10040100u;
-          p |= over - (over >> 8);
-          PFCanvas::setPixel(j, y4 + r, (uint8_t)(p >> 20), (uint8_t)(p >> 10), (uint8_t)p);
+          const int32_t w = 256 - least(256, cover[j] + sum);
+          put(j, y4 + r, ((a >> 12) * w) >> 9, ((b >> 12) * w) >> 9);
         }
       }
     }

@@ -26,7 +26,7 @@
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
-// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up each slab lights up along its middle and the light spreads to its faces with every click, while the gaps grow dim. Up here the gaps are black and the slabs glow
+// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up each slab lights up along its middle and the light spreads to its faces with every click, while the gaps grow dim. Up here the gaps are black and every slab glows, and the harder it is pressed the brighter it is
 // Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first clicks cut each of them in two from end to end, and the cut lights up as it opens. On the way up the halves move apart, turn away from each other and get shorter. Up here there are twice as many and the gaps are short strokes all over
 
 const W = 64, H = 128, N = 10; // how many bodies there are. K4 makes two of each
@@ -264,15 +264,19 @@ export function draw(display, params) { // K3 lights the slabs from their middle
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
   const out = (65536 - k3) >> 8, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
   for (const o of s.waves) o.now = (div(o.loud * min(UP, o.age) * (300 - ((s.k[3] * 2) >> 10)), UP << 8) * min(256, max(0, LAST - o.age))) >> 8; // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
+  const keep = imul(inn, 65536 - ((k3 * 96) >> 8)) >> 16, own = s.p.map((b, k) => { // and from there on every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
+    const c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), held = s.b[k >> 1].held, f = imul(160 + div(min(s.hold, held) * 420, s.hold), k3 >> 4) >> 12;
+    return [(f * half[p]) >> 8, (f * half[256 - p]) >> 8, div(614400, max(1, b.B))];
+  });
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
   for (let k = 0; k < N * 2; k += 3 - s.two) {
     const b = s.p[k];
     const ca = abs(b.c), na = abs(b.n), ex = ((b.A * ca + b.B * na) >> 14) + 128, ey = ((b.A * na + b.B * ca) >> 14) + 128; // how far it goes to the side and up
     const far = s.reach * 16;
     for (let y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (let x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8) // it can come in on one side while it leaves on the other
-      if (x + ex + far > 0 && y + ey + far > 0) list.push({ b, x, y, ex, ey, soft: (min(256, (b.B * 3) >> (3 - s.two)) * s.dim) >> 8, side: s.two < 2 ? 0 : k & 1 ? -1 : 1, mid: s.b[k >> 1].Q });
+      if (x + ex + far > 0 && y + ey + far > 0) list.push({ b, own: own[k], x, y, ex, ey, soft: (min(256, (b.B * 3) >> (3 - s.two)) * s.dim) >> 8, side: s.two < 2 ? 0 : k & 1 ? -1 : 1, mid: s.b[k >> 1].Q });
   }
-  const G = (W >> 2) + 1, mid = new Int32Array(G), low = new Int32Array(G), S = new Int32Array(G), X = new Int32Array(G), Y = new Int32Array(G), L = new Int32Array(G), E = new Int32Array(G), D = new Int32Array(G), one = new Int32Array(G), two = new Int32Array(G), cover = new Int32Array(W), deep = new Int32Array(W);
+  const G = (W >> 2) + 1, mid = new Int32Array(G), low = new Int32Array(G), S = new Int32Array(G), X = new Int32Array(G), Y = new Int32Array(G), L = new Int32Array(G), E = new Int32Array(G), D = new Int32Array(G), one = new Int32Array(G), two = new Int32Array(G), thru = new Int32Array(W), fa = new Int32Array(W), fb = new Int32Array(W);
   const row = (y, la, lb) => { // the light along every fourth LED of a row. A face alone gives none, only two that look at each other do
     E.fill(0), D.fill(0), S.fill(0), X.fill(0), Y.fill(0), L.fill(0), one.fill(65536), two.fill(65536);
     for (const { b, x, y: by, ex, ey, soft, side, mid } of list) {
@@ -310,17 +314,22 @@ export function draw(display, params) { // K3 lights the slabs from their middle
     const yy = y & 3;
     if (!yy) [pa, na] = [na, pa], [pb, nb] = [nb, pb], row(y + 4, na, nb);
     for (let i = 0; i < G; i++) mid[i] = pa[i] * (4 - yy) + na[i] * yy, low[i] = pb[i] * (4 - yy) + nb[i] * yy;
-    cover.fill(0), deep.fill(0);
-    for (const { b, x, y: by, ex, ey } of list) { // how much of each LED is behind a body
+    thru.fill(out), fa.fill(0), fb.fill(0);
+    for (const { b, own, x, y: by, ex, ey } of list) { // how much of each LED is behind a body, and how bright that one is there. Along its middle it is brightest
       const py = y * 256 - by, from = ((b.B * (still >> 4)) >> 12) - 128;
       if (abs(py) > ey + 192) continue;
       const i0 = max(0, (x - ex + 63) >> 8), i1 = min(W - 1, (x + ex + 192) >> 8);
-      for (let i = i0; i <= i1; i++) { const d = look(b, i * 256 - x, py); cover[i] += clip(128 - d, 0, 256), deep[i] = max(deep[i], min(256, -d - from)); }
+      for (let i = i0; i <= i1; i++) {
+        const d = look(b, i * 256 - x, py), in_ = min(256, -d - from);
+        if (!k3) { thru[i] -= clip(128 - d, 0, 256); continue; }
+        thru[i] += ((((keep * max(0, in_)) >> 8) - thru[i]) * clip(128 - d, 0, 256)) >> 8;
+        if (in_ > 0) { const h = (in_ * (106 + ((max(0, b.B - abs(met.v)) * own[2]) >> 12))) >> 8; fa[i] = max(fa[i], (own[0] * h) >> 8), fb[i] = max(fb[i], (own[1] * h) >> 8); }
+      }
     }
     for (let x = 0; x < W; x++) {
       const i = x >> 2, xx = x & 3, a = (mid[i] * (4 - xx) + mid[i + 1] * xx) >> 12, b = (low[i] * (4 - xx) + low[i + 1] * xx) >> 12;
-      const c = min(256, cover[x]), w = out + (((((inn * deep[x]) >> 8) - out) * c) >> 8);
-      const p = tone[(a * w) >> 9], q = tone[561 + ((b * w) >> 9)], g = (p >> 8) & 255, h = (q >> 8) & 255;
+      const w = max(0, thru[x]); // how much of the light comes through
+      const p = tone[min(560, ((a * w) >> 9) + fa[x])], q = tone[561 + min(560, ((b * w) >> 9) + fb[x])], g = (p >> 8) & 255, h = (q >> 8) & 255;
       display.setPixel(x, y, min(255, (p >> 16) + (q >> 16)), min(255, g + h - (min(g, h) >> 1)), min(255, (p & 255) + (q & 255)));
     }
   }
