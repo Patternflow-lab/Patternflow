@@ -9,7 +9,7 @@
 // Round:   831
 // ===============================
 // @matrix 64x128
-// @knobs Speed=-1..1, Cover=0..4, Near=0..1, Swing=0.06..1
+// @knobs Speed=-1..1, Cover=0..4, Clear=-1..1, Steady=0.06..1
 // Buttons: K3 tap spins every shell on
 //
 // Knob 1: Speed.
@@ -21,15 +21,15 @@ const W = 64, H = 128, SHELLS = 5, PAST = 512, BINS = 576; // so many moments of
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
-const LOW = [-1, 0, 0, 0.06], SPAN = [32768, 16384, 65536, 69719]; // where the four knobs start, and what takes each from there to 65536
+const LOW = [-1, 0, -1, 0.06], SPAN = [32768, 16384, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second
 const START = [-48, 56, 176, 304, 424], PLATES = [15, 11, 17, 23, 31]; // how far out each shell is, 4 to an LED, and how many plates are on it all the way round
-const DRIFT = [768, -635, 512, -430, 369], ROCK = [20803240, 28856106, 18119286, 24830084, 22145730], FAR = [3932, 3031, 4342, 5407, 5407]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
-const SLOW = [5243, 29710], SWUNG = [1229, 6144]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down. And how much of the swing there is with K4 down, 4096 to all of it, and what K4 adds
-const LAMP = [96, 640, -544, 1952]; // where the lamp is with K3 down, 16 to an LED, across and what K3 adds, and down
+const DRIFT = [600, -480, 390, -290, 230], ROCK = [17800000, 23900000, 15600000, 20100000, 18300000], FAR = [3932, 3031, 4000, 2600, 2200]; // how far a shell turns in a tick, 65536 to a plate and a gap. How fast it swings, 2^32 to a round in a tick, and how far, 8192 to a plate and a gap
+const SLOW = [4700, 30000], SWUNG = [3600, -3500]; // how many moments light needs for a quarter of an LED, 65536 to one, with K1 up, and what K1 adds on the way down. And how much of the swing there is with K4 down, 4096 to all of it, and what K4 adds
+const LAMP = [96, 0, -544, 0], SPREAD = [5300, 6900, 2400]; // and how far K3 spreads the shells, in doublings, 4096 to one, halfway up and what the knob and its square add // where the lamp is with K3 down, 16 to an LED, across and what K3 adds, and down
 const KICK = 8192, CALM = 40; // how far a tap turns a shell in the first tick, and how many ticks before a tap counts in full
 const HOLD = [150, 130]; // how long until the lamp flares again, at least and up to so much more
-const LITE = [0xfffff0, 0xf4ff9c, 0xb4e850, 0x28a060, 0x0c7058], DIM = [0x140030, 0x0c0020, 0x060014, 0x000010, 0x000010]; // the light and what a plate makes of it, near the lamp and far
+const LITE = [0xfffff0, 0xf4ff9c, 0xbcf04c, 0x48dc78, 0x20c8a0], DIM = [0x140030, 0x0c0020, 0x060014, 0x000010, 0x000010]; // the light and what a plate makes of it, near the lamp and far
 
 export function setup(params) {
   const s = params.st = {
@@ -70,6 +70,10 @@ function sine(t) { // 65536 to a turn, 16384 to one
   const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
   return t & 32768 ? -r : r;
 }
+function two(x) { // 2 to the x 4096ths, 4096 to one
+  const i = x >> 12, f = x & 4095, m = 4096 + ((f * (2689 + ((f * 1407) >> 12))) >> 12);
+  return i < 0 ? m >> -i : m << i;
+}
 function mix(a, b, f) { // two colours, 256 to all of the second
   const m = (n) => (((a >>> n) & 255) * (256 - f) + ((b >>> n) & 255) * f) >> 8;
   return m(16) * 65536 + m(8) * 256 + m(0);
@@ -90,7 +94,7 @@ function tick(s) { // one moment more of every shell, and of the lamp
   const f = s.flare[(s.head - 1) & (PAST - 1)];
   s.flare[s.head] = s.lit ? min(255, f + 64) : f - ((f + 7) >> 3);
   if (s.lit && f >= 191) s.lit = 0;
-  s.glow[s.head] = 210 + ((sine(s.sway) * 45) >> 14);
+  s.glow[s.head] = 224 + ((sine(s.sway) * 31) >> 14);
 }
 
 export function update(dt, input, params) {
@@ -120,8 +124,9 @@ function polar(s, dx, dy) { // how far and which way, 65536 to a turn from strai
 }
 
 export function draw(display, params) {
-  const s = params.st, [k1, k2, k3, k4] = s.k, back = 65536 - k1, off = (back >> 4) * (1704 + ((back >> 4) * 2392 >> 12)) >> 12;
+  const s = params.st, [k1, k2, k3, k4] = s.k, back = 65536 - k1, off = (back >> 4) * (3200 + ((back >> 4) * 896 >> 12)) >> 12;
   const slow = SLOW[0] + ((SLOW[1] * off) >> 12), rock = SWUNG[0] + ((SWUNG[1] * (k4 >> 4)) >> 12);
+  const wide = (k3 >> 3) - 4096, away = two(SPREAD[0] + ((SPREAD[1] * wide) >> 12) + ((SPREAD[2] * ((wide * wide) >> 12)) >> 12)), start = START.map((v) => (v * away) >> 12);
   const lx = LAMP[0] + ((LAMP[1] * (k3 >> 4)) >> 12), ly = LAMP[2] + ((LAMP[3] * (k3 >> 4)) >> 12);
   const out = (root(ly * ly + 16384) - ly) >> 1, far = max(64, polar(s, max(lx, W * 16 - lx), H * 16 - ly)[0] - out); // how far off the panel the lamp is, and from there to the corner farthest away
   const now = (s.head + PAST - 1) * 65536 + s.late * 2048;
@@ -131,10 +136,10 @@ export function draw(display, params) {
     s.lite[q >> 2] = mix(mix(0, ramp(LITE, t), max(glow, flare)), 0xffffff, (flare * 200) >> 8), s.dim[q >> 2] = ramp(DIM, t);
   }
   for (let b = 0; b < SHELLS; b++) { // and how far round each shell was when the light went through it
-    const g = b * PAST, e = b * BINS, first = max(0, START[b] - 2);
+    const g = b * PAST, e = b * BINS, first = max(0, start[b] - 2);
     let was = 0;
     for (let q = first; q < BINS; q++) {
-      const at = now - max(0, q - START[b]) * slow, i = at >> 16, f = (at >> 8) & 255, a = g + (i & (PAST - 1)), c = g + ((i + 1) & (PAST - 1));
+      const at = now - max(0, q - start[b]) * slow, i = at >> 16, f = (at >> 8) & 255, a = g + (i & (PAST - 1)), c = g + ((i + 1) & (PAST - 1));
       const by = s.gone[a] + ((((s.gone[c] - s.gone[a]) << 16 >> 16) * f) >> 8) + (((s.swung[a] + (((s.swung[c] - s.swung[a]) * f) >> 8)) * rock) >> 9);
       const along = abs(((by - was) << 16) >> 16) * 4, round = div(41722 * PLATES[b], max(4, q + (out >> 2)));
       const steep = q === first ? round : max(round, along) + ((min(round, along) * 3) >> 3);
@@ -145,10 +150,10 @@ export function draw(display, params) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const [r, a] = polar(s, x * 16 + 8 - lx, y * 16 + 8 - ly), q = clip((r - out) >> 2, 0, BINS - 1);
     let v = 256; // all of it one way, and -256 is all of it the other
-    for (let b = 0; b < SHELLS && q > START[b] - 2; b++) {
+    for (let b = 0; b < SHELLS && q > start[b] - 2; b++) {
       const u = (a * PLATES[b] - s.edge[b * BINS + q]) & 65535, o = open[b], fine = s.fine[b * BINS + q];
       let c = u < o ? -min(256, (min(u, o - u) * fine) >> 8) : min(256, (min(u - o, 65536 - u) * fine) >> 8);
-      const d = q - START[b] + 2;
+      const d = q - start[b] + 2;
       if (d < 4) c = 256 + (((c - 256) * d) >> 2);
       v = (v * c) >> 8;
     }
