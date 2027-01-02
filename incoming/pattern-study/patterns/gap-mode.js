@@ -22,7 +22,7 @@
 // ===============================
 // @matrix 64x128
 // @knobs Press=-1..2, Slab=0..3, Clear=0..1, Split=0.06..1
-// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in two thirds of a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
+// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in three quarters of a second. Every gap it passes burns more than twice as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
@@ -38,8 +38,8 @@ const LOW = [-1, 0, 0, 0.06], SPAN = [65536 / 3, 65536 / 3, 65536, 69719]; // wh
 const HOLD = 110000; // how hard a body can be pressed before it gives way
 const RIDGE = 640; // how wide the ridge is between two sides of a body, 256 to an LED
 const ROUND = 640; // the light takes every corner for at least this round, 256 to an LED, or its colour would jump where one goes by
-const RUN = 34, LAST = 680, FULL = 1000, SHOVE = 180000, UP = 240; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
-const FAST = 170000; // the fastest a body goes, 10 LEDs a second, and its ends hardly turn faster
+const RUN = 30, LAST = 770, FULL = 1000, SHOVE = 180000, UP = 320; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
+const FAST = 110000; // the fastest a body goes, 7 LEDs a second, and its ends hardly turn faster
 const GLIDE = 110; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const GAP = 384; // how wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark
 const SEAM = 96; // how much farther apart than their faces they are held, 256 to an LED, so a gap that is pressed shut goes dim before it goes out
@@ -116,9 +116,10 @@ function shape(s) { // what K1, K2 and K4 make of each body
     for (let i = 0, e = 65535; i <= reach; i++) s.glow[i] = e, e = (e * fade) >> 14;
     for (let i = 0, last = s.glow[reach]; i <= reach; i++) s.glow[i] = (s.glow[i] - last) >> 4;
   }
-  s.gain = 256 + ((some * 150) >> 16) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 320) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15); // and the less far it gets the brighter it is
+  s.gain = 256 + ((some * 150) >> 16) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 200) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 4) >> 16) - (thin >> 11), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
   const late = max(0, k2 - 10923) >> 2, long = (k2 * 60 + late * 80 + ((late * late) >> 11) * 71 + max(0, k2 - 43691) * 90) >> 4, edge = max(3900, 65536 - k2 * 3); // how far they are drawn out, and how round their corners are
+  const slim = 4096 + (k2 < 18000 ? div(k2 * 1200, 18000) : k2 < 43691 ? div((43691 - k2) * 1200, 25691) : div((43691 - k2) * 900, 21845)); // and they are thick for that on the way up, and thin at the top
   const tilted = (k4 * 5 + max(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 10 + max(0, k4 - 24000) * 31) >> 8, open = min(4096, k4 * 24), cut = (min(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + max(0, k4 - 24000) * 400) >> 16); // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they move apart, turn and get shorter
   s.slit = min(256, (k4 * 40) >> 10), s.dim = 256 - ((s.slit * max(0, 80 - (k4 >> 10))) >> 8); // the faces in the cut light up as it opens, and while they do all of them give a little less
   s.two = k4 > 0 ? 2 : 1, s.much = k4 > 0 ? 3072 + (min(4096, k4 >> 2) >> 2) : 4096;
@@ -126,12 +127,12 @@ function shape(s) { // what K1, K2 and K4 make of each body
     const b = s.b[i];
     let r = imul(b.size, (40632 + ((b.full * 24904) >>> 16)) >> 2) >> 14; // filled or not
     r = imul(r, room >> 4) >> 12;
-    const out = 4096 + ((((long >> 4) * (b.long >> 4)) >> 12) * 5 >> 2), q = root(out * 4096), A = (((r * q) >> 5) * 29) >> 12, B = div(r * 3712, q); // how long it is for its width, 4096 to one
+    const out = 4096 + ((((long >> 4) * (b.long >> 4)) >> 12) * 5 >> 2), q = root(out * 4096), A = (((r * q) >> 5) * 29) >> 12, B = (div(r * 3712, q) * slim) >> 12; // how long it is for its width, 4096 to one
     const half = (B * (8192 - open)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = half + ((half * (k4 >> 4) * 14) >> 18) - cut, R2 = max(1, (B2 * (edge >> 4)) >> 12);
     b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * tilted) >> 12, b.P = (((A2 * b.slide) >> 12) * ((k4 >> 6) + (((k4 >> 6) * (k4 >> 6) * 3) >> 10))) >> 12; // how the halves are turned, how far along they are and how far across. They never touch each other
     b.Q = B - half + ((max(0, ((A2 * sine(b.T) + B2 * sine(b.T + 16384)) >> 14) - half) * open) >> 12) + apart;
     const Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
-    b.m = max(150, ((A2 * B2) >> 13) * s.two), b.turn = max(8, div(b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20), 1333)), b.most = div(2000000000, A2 + abs(b.P) + 500); // how heavy it is, how hard to turn, and how fast it turns at most
+    b.m = max(150, ((A2 * B2) >> 13) * s.two), b.turn = max(8, div(b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20), 1333)), b.most = div(1200000000, A2 + abs(b.P) + 500); // how heavy it is, how hard to turn, and how fast it turns at most
     for (let j = 0; j < 2; j++) { const p = s.p[i * 2 + j]; p.A = A2, p.B = B2, p.R = R2; }
   }
   place(s);
@@ -261,8 +262,8 @@ export function update(dt, input, params) {
 
 export function draw(display, params) { // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
-  const out = (65536 - k3) >> 8, inn = min(250, root(k3 * 12)), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
-  for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * (480 - (s.k[3] >> 8)), UP << 8); // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
+  const out = (65536 - k3) >> 8, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
+  for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * (400 - ((s.k[3] * 3) >> 10)), UP << 8); // a tap comes up in a few frames and burns more than twice as bright where it passes. With K4 up there is more for it to light and it burns less
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
   for (let k = 0; k < N * 2; k += 3 - s.two) {
     const b = s.p[k];

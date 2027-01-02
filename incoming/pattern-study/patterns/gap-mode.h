@@ -50,9 +50,9 @@ constexpr int32_t RIDGE = 640;
 // The light takes every corner for at least this round, 256 to an LED, or its colour would jump where one goes by.
 constexpr int32_t ROUND = 640;
 // How fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up.
-constexpr int32_t RUN = 34, LAST = 680, FULL = 1000, SHOVE = 180000, UP = 240, WAVES = 4;
-// The fastest a body goes, 10 LEDs a second, and its ends hardly turn faster.
-constexpr int32_t FAST = 170000;
+constexpr int32_t RUN = 30, LAST = 770, FULL = 1000, SHOVE = 180000, UP = 320, WAVES = 4;
+// The fastest a body goes, 7 LEDs a second, and its ends hardly turn faster.
+constexpr int32_t FAST = 110000;
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 110;
 // How wide a gap is before it is lit in full, 256 to an LED. The narrower it gets from there the dimmer, and where two faces touch it is dark.
@@ -157,9 +157,10 @@ static void shape() {  // what K1, K2 and K4 make of each body
     for (int32_t i = 0; i < reach; i++) last = (last * fade) >> 14;
     for (int32_t i = 0, e = 65535; i <= reach; i++) glow_[i] = (int16_t)((e - last) >> 4), e = (e * fade) >> 14;
   }
-  gain_ = 256 + ((some * 150) >> 16) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 320) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15);  // and the less far it gets the brighter it is
+  gain_ = 256 + ((some * 150) >> 16) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 200) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 4) >> 16) - (thin >> 11), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
   const int32_t late = most(0, k2 - 10923) >> 2, len = (k2 * 60 + late * 80 + ((late * late) >> 11) * 71 + most(0, k2 - 43691) * 90) >> 4, edge = most(3900, 65536 - k2 * 3);  // how far they are drawn out, and how round their corners are
+  const int32_t slim = 4096 + (k2 < 18000 ? k2 * 1200 / 18000 : k2 < 43691 ? (43691 - k2) * 1200 / 25691 : (43691 - k2) * 900 / 21845);  // and they are thick for that on the way up, and thin at the top
   const int32_t tilted = (k4 * 5 + most(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 10 + most(0, k4 - 24000) * 31) >> 8, open = least(4096, k4 * 24), cut = (least(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + most(0, k4 - 24000) * 400) >> 16);  // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they move apart, turn and get shorter
   slit_ = least(256, (k4 * 40) >> 10), dim_ = 256 - ((slit_ * most(0, 80 - (k4 >> 10))) >> 8);  // the faces in the cut light up as it opens, and while they do all of them give a little less
   two_ = k4 > 0 ? 2 : 1, much_ = k4 > 0 ? 3072 + (least(4096, k4 >> 2) >> 2) : 4096;
@@ -167,12 +168,12 @@ static void shape() {  // what K1, K2 and K4 make of each body
     Body& b = b_[i];
     int32_t r = (b.size * ((40632 + ((b.full * 24904) >> 16)) >> 2)) >> 14;  // filled or not
     r = (r * (room >> 4)) >> 12;
-    const int32_t out = 4096 + ((((len >> 4) * (b.long_ >> 4)) >> 12) * 5 >> 2), q = root((uint32_t)out * 4096u), A = (((r * q) >> 5) * 29) >> 12, B = r * 3712 / q;  // how long it is for its width, 4096 to one
+    const int32_t out = 4096 + ((((len >> 4) * (b.long_ >> 4)) >> 12) * 5 >> 2), q = root((uint32_t)out * 4096u), A = (((r * q) >> 5) * 29) >> 12, B = ((r * 3712 / q) * slim) >> 12;  // how long it is for its width, 4096 to one
     const int32_t half = (B * (8192 - open)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = half + ((half * (k4 >> 4) * 14) >> 18) - cut, R2 = most(1, (B2 * (edge >> 4)) >> 12);
     b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * tilted) >> 12, b.P = (((A2 * b.slide) >> 12) * ((k4 >> 6) + (((k4 >> 6) * (k4 >> 6) * 3) >> 10))) >> 12;  // how the halves are turned, how far along they are and how far across. They never touch each other
     b.Q = B - half + ((most(0, ((A2 * sine((uint32_t)b.T) + B2 * sine((uint32_t)b.T + 16384u)) >> 14) - half) * open) >> 12) + apart;
     const int32_t Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
-    b.m = most(150, ((A2 * B2) >> 13) * two_), b.turn = most(8, b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20) / 1333), b.top = 2000000000 / (A2 + mag(b.P) + 500);
+    b.m = most(150, ((A2 * B2) >> 13) * two_), b.turn = most(8, b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20) / 1333), b.top = 1200000000 / (A2 + mag(b.P) + 500);
     for (int32_t j = 0; j < 2; j++) { Part& p = p_[i * 2 + j]; p.A = A2, p.B = B2, p.R = R2; }
   }
   place();
@@ -392,10 +393,10 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, root((uint32_t)k3 * 12u)), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - k3) * 5) >> 3;  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
-  for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * (480 - (k_[3] >> 8)) / (UP << 8);  // a tap comes up in a few frames and burns three times brighter where it passes. With K4 up there is more for it to light and it burns less
+  for (Wave& o : waves_) o.now = o.loud * least(UP, o.age) * (400 - ((k_[3] * 3) >> 10)) / (UP << 8);  // a tap comes up in a few frames and burns more than twice as bright where it passes. With K4 up there is more for it to light and it burns less
   const Seen* seen[ROOM];  // the ones that are on the panel themselves, and not only their light
   int32_t shown = 0;
   count_ = 0;
