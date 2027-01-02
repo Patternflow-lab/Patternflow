@@ -164,7 +164,7 @@ export function draw(display, params) {
   const s = params.st, { at, age, old, comb, ease, key, glow, wider } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const wide = (65536 + k1) >> 2, shut = max(16384 - wide, 0) >> 6, gather = (shut * shut * GATHER) >> 16; // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn. How much of what it lacks to white heat one gets as it is drawn in
-  const drawn = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (min(wide, 32768 - wide) * COMB[2]) >> 8; // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed
+  const drawn = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (min(wide, 32768 - wide) * COMB[2]) >> 8; // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed, half of it while it passes and half by the end of the turn
   let beyond, near, past, dark;
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
@@ -231,10 +231,10 @@ export function draw(display, params) {
     const x = (i - X0) * SP + 32, y = (j - Y0) * SP + 32;
     const turn = clip(div((drawn - clip(abs(y), COMB[0], H * 32)) * 256, COMB[1]), 0, 256); // how far the comb has got with this one
     for (let set = turn > 255 ? 1 : 0; set <= (turn ? 1 : 0); set++) { // under the comb a stick goes out as it lies in the lace, and comes up as it is combed
-      const far = set ? wide + ((long_ * turn) >> 8) : wide, fall = (((beyond = far > 16384) ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far; // how far the light has run along this one
+      const far = set ? wide + ((long_ * (turn + (k3 >> 7))) >> 9) : wide, fall = (((beyond = far > 16384) ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? far - 16384 : far; // how far the light has run along this one
       near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past = near - fall, dark = clip(past, 0, 256); // how bright it is next to its middle or past its neighbour, and at its end, 256 and over to all of it
       const len = a < 256 || !beyond ? (SP * part) >> 8 : SP + ((MORE * min(a - 256, 256)) >> 8);
-      const born = a > 255 ? 256 : set ? part : beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8), lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn)) >> 8;
+      const born = set ? min(a >> 2, 256) : a > 255 ? 256 : beyond ? 256 : part + (((256 - part) * min(near, 256)) >> 8), lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn)) >> 8; // where the sticks are points a new one comes up slowly. A combed one takes four rounds, as it starts from no other's end
       let ux = across ? 0 : len, uy = across ? len : 0;
       if (set) {
         const way = (across ? 16384 : 0) + comb[j * NX + i] * 128;

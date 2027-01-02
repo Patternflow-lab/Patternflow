@@ -197,7 +197,7 @@ void update(float dt, const InputFrame& input) {
 
 static bool beyond_;  // whether the light has run past the neighbour of the stick being drawn
 static int32_t near_, past_, dark_;  // how bright that stick is next to its middle or past its neighbour, there without the limits, and at its end, 256 and over to all of it
-static int32_t wide_, drawn_, long_, gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
+static int32_t wide_, drawn_, long_, drawing_, gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
 static int32_t wider_[129];  // how much wider the middle is than it was at every 128th of the way out to the rim
 static bool running_;
 
@@ -266,12 +266,12 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   const int32_t across = (i + j) & 1;
   const int32_t turn = clip((drawn_ - clip(mag(y), COMB[0], H * 32)) * 256 / COMB[1], 0, 256);  // how far the comb has got with this one
   for (int32_t set = turn > 255; set <= (turn > 0); set++) {  // under the comb a stick goes out as it lies in the lace, and comes up as it is combed
-    const int32_t far = set ? wide_ + ((long_ * turn) >> 8) : wide_;  // how far the light has run along this one
+    const int32_t far = set ? wide_ + ((long_ * (turn + drawing_)) >> 9) : wide_;  // how far the light has run along this one
     beyond_ = far > 16384;
     const int32_t fall = ((beyond_ ? MORE : SP - 32) * SOFT) >> 8, open = beyond_ ? far - 16384 : far;
     near_ = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past_ = near_ - fall, dark_ = clip(past_, 0, 256);
     const int32_t len = a < 256 || !beyond_ ? (SP * part) >> 8 : SP + ((MORE * least(a - 256, 256)) >> 8);
-    const int32_t born = a > 255 ? 256 : set ? part : beyond_ ? 256 : part + (((256 - part) * least(near_, 256)) >> 8);  // where the sticks are points a new one comes up slowly. So does a combed one, as it starts from no other's end
+    const int32_t born = set ? least(a >> 2, 256) : a > 255 ? 256 : beyond_ ? 256 : part + (((256 - part) * least(near_, 256)) >> 8);  // where the sticks are points a new one comes up slowly. A combed one takes four rounds, as it starts from no other's end
     const int32_t lit = (born * (set ? DARK + (((256 - DARK) * turn) >> 8) : 256 - turn)) >> 8;
     int32_t ux = across ? 0 : len, uy = across ? len : 0;
     if (set) {
@@ -296,7 +296,7 @@ void draw() {
   wide_ = (65536 + k1) >> 2;  // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn
   const int32_t shut = most(16384 - wide_, 0) >> 6;
   gather_ = (shut * shut * GATHER) >> 16;  // how much of what it lacks to white heat one gets as it is drawn in
-  drawn_ = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8;  // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed
+  drawn_ = COMB[0] + (((k3 + ((k3 * (32768 - k3)) >> 16)) * (H * 32 + COMB[1] - COMB[0])) >> 15), long_ = (least(wide_, 32768 - wide_) * COMB[2]) >> 8, drawing_ = k3 >> 7;  // how far out the comb has been drawn, half as fast again at first and half as fast at the end, and how much further the light gets along what it has passed, half of it while it passes and half by the end of the turn
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
