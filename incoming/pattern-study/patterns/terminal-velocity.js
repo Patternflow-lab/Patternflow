@@ -41,7 +41,7 @@ const LENS = 70, NEAR = 3277, EDGE = 4915200; // a thing one deep and one across
 const SPLIT = 3, STEP = 28180, GAP = 9393, DOWN = 2460, BACK = 15, SLABS = 110; // one place in three has a slab, and on K4 it comes apart into three that open like a fan until each is in its own place. From one slab to the next, 65536 to one deep, and from one place to the next. How many places go by in a second, 1024 to one. How many are kept behind the eye, and in all
 const DEEP = [53248, 26624, 12288]; // how deep the slabs go, 4096 to one, how much less deep with K4 all the way up, and how deep they come apart
 const ROUND = 381774871, NEXT = 5825, SIDES = [24576, 40960, 16384], FACE = 10000, LOOSE = 3651; // how far round each place is from the one before, 2^32 to a round, and the same 65536 to a round: 32 degrees. How many slabs on, one stands on the same side again, 16384 to one, with K2 down, what the middle adds, and what the top takes back. How far off the light they face, and how crooked they stand, 65536 to a round
-const REACH = [2540, 1393], ASIDE = [655, 901], ARC = 11141, BOW = 4096, LEAN = 5215; // how far from the middle a slab ends, 4096 to one, and how much farther some do. How far the eye sways. How much of its edge K3 bends round the middle, 16384 to all of it, and how much farther out that pushes it. And how much faster K3 and K4 go at either end than halfway
+const REACH = [2540, 1393], ASIDE = [655, 901], ARC = 11141, PULL = 3277, LEAN = 5215; // how far from the middle a slab ends, 4096 to one, and how much farther some do. How far the eye sways. How much of its edge K3 bends round the middle, 16384 to all of it, and how far in that pulls it. And how much faster K3 and K4 go at either end than halfway
 const LOOK = [504, 1016, 128, 320]; // where the bottom lies, 16 to an LED, and how far that wanders
 const WALL = 1311, TOP = [84, 150], CLOSE = [76, 184]; // how thick a slab is with K1 down, 65536 to one. How light the top sides are, and how much lighter some. And how light a wall is right at the eye, and how much lighter two deep, 256 to one
 const DROP = [[-1258291, 2560], [393216, 2560], 6144], LAST = 10485760, LAMPS = 12, AGAIN = 614, KINDLE = 82, WAIT = [3072, 2560]; // a light starts just behind the eye at a speed, and the air holds it to another, 2^20 to one deep and by the 1024th of a second. How deep it is seen, how many there may be, and how long until the next
@@ -109,14 +109,14 @@ export function update(dt, input, params) {
   const deep = DEEP[0] - ((DEEP[1] * (k4 >> 2)) >> 14), arc = (ARC * (k3 >> 2)) >> 14;
   const ca = (ASIDE[0] * sine(s.sway[0] >>> 16)) >> 14, cb = (ASIDE[1] * sine(s.sway[1] >>> 16)) >> 14, lx = cosine(s.sway[4] >>> 16), ly = sine(s.sway[4] >>> 16);
   s.mx = LOOK[0] + ((LOOK[2] * sine(s.sway[2] >>> 16)) >> 14), s.my = LOOK[1] + ((LOOK[3] * sine(s.sway[3] >>> 16)) >> 14); // 16 to an LED
-  const up = max(0, k1 - 32768) >> 1, bare = div(up * (up + 8192), 24576); // past the middle K1 lights the top sides too, and most of that comes at the end
+  const sun = max(0, k1 - 32768) >> 1; // past the middle K1 lights the top sides too, the deep ones first and one after the other, so that none of them stays long in the dark steps of the panel
   s.slab.length = 0;
   for (let j = 0; j < SLABS; j++) {
     const n = (s.n + j) >>> 0, l = n % SPLIT, m = (n - l) >>> 0, first = (j - l - BACK + 1) * GAP - gone, open = l ? min(k4 >> 4, DEEP[2] - (first >> 4)) : 0; // which of the three it is, where the first of them is, and how far it has come away from that, 4096 to all the way
     const z = first + ((l * GAP * open) >> 12), under = z + thick, left = deep - (z >> 4);
     if (under < NEAR * 2 || left <= 0 || (l && open <= 0)) continue;
     const own = (i) => (deal(s.seed, imul(m, 2) + i) * (4096 - open) + deal(s.seed, imul(n, 2) + i) * open) >> 12;
-    const a = (s.sway[4] >>> 16) + FACE + (((k2 >> 1) * ((imul(m, ROUND) >> 16) + ((l * NEXT * open) >> 12))) >> 14) + (((own(0) - 32768) * LOOSE) >> 16), nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(1)) >> 16)) * (16384 + ((BOW * (k3 >> 2)) >> 14))) >> 14;
+    const a = (s.sway[4] >>> 16) + FACE + (((k2 >> 1) * ((imul(m, ROUND) >> 16) + ((l * NEXT * open) >> 12))) >> 14) + (((own(0) - 32768) * LOOSE) >> 16), nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(1)) >> 16)) * (16384 - ((PULL * (k3 >> 2)) >> 14))) >> 14;
     const edge = (q) => { // how far from the middle it ends at that depth, 16384 to an LED, and the depth itself, 65536 to one over it
       const i = floor(4294967296 / q);
       return [floor((r - ((nx * ca + ny * cb) >> 14)) * i * LENS / 16384), i, div(floor(arc * q / 32768) * 16, LENS * r >> 6)];
@@ -124,6 +124,7 @@ export function update(dt, input, params) {
     const [d0, w0, a0] = edge(max(z, NEAR)), [d, v, a1] = edge(under), d1 = min(d, d0 - 16384), w1 = w0 - floor((w0 - v) * (65536 - k3) / 65536); // no wall is thinner than an LED
     const slope = min(4000, div((w0 - w1) * 16384, d0 - d1));
     const lit = ((((nx * lx + ny * ly) >> 14) + 16384) >> 7), zm = (max(0, z) >> 4) + min(2048, (thick * 26) >> 10); // 256 to turned to the light. 4096 to one deep
+    const bare = clip((sun - clip(16384 - zm, 0, 12288)) * 4, 0, 16384);
     let hot = 0, above = 0;
     for (const q of s.lamp) { // it shines farther back than ahead
       const a = (zm - (q.z >> 8)) >> 2, x = (a * a) >> 8, g = max(0, 4096 - (a < 0 ? x >> 2 : (x * 3) >> 2)), on = (q.on * min(256, (LAST - q.z) >> 14)) >> 8;
@@ -131,8 +132,8 @@ export function update(dt, input, params) {
       if (a > 0) { const f = max(0, 4096 - (x >> 2)); above += ((((f * f) >> 12) * on >> 8) * min(512, a)) >> 9; } // the top sides from above and from farther off, and not at all from below
     }
     hot = min(256, hot >> 4), above = min(256, above >> 4);
-    const close = CLOSE[0] + ((min(8192, zm) * CLOSE[1]) >> 13), faint = (((two(s, -zm * 3) * min(256, left >> 5)) >> 8) * close) >> 8; // 16384 to one
-    const c = paint(((62 + ((194 * lit) >> 8)) * faint) >> 14, (41 + ((214 * lit) >> 8)) * (close + 256) >> 9, hot), flat = TOP[0] + ((TOP[1] * deal(s.seed, imul(n, 2) + 77)) >> 16), up = bare ? paint((((flat * faint) >> 14) * bare) >> 14, 40 + (((50 + flat) * bare) >> 14), (above * bare) >> 14) : 0;
+    const close = CLOSE[0] + ((min(8192, zm) * CLOSE[1]) >> 13), dim = (two(s, -zm * 3) * min(256, left >> 5)) >> 8, faint = (dim * close) >> 8; // 16384 to one
+    const c = paint(((62 + ((194 * lit) >> 8)) * faint) >> 14, (41 + ((214 * lit) >> 8)) * (close + 256) >> 9, hot), flat = TOP[0] + ((TOP[1] * deal(s.seed, imul(n, 2) + 77)) >> 16), up = bare ? paint((((flat * ((faint + dim) >> 1)) >> 14) * bare) >> 14, 40 + (((50 + flat) * bare) >> 14), (above * bare) >> 14) : 0;
     const sx = (nx * (16384 - arc)) >> 14, sy = (ny * (16384 - arc)) >> 14;
     s.slab.push({ nx: sx, ny: sy, wide: abs(sx) + abs(sy), a0, a1, d0: z < NEAR ? 1e9 : clip(d0, -EDGE, EDGE), d1: clip(d1, -EDGE, EDGE), w0, w1: w1 + slope, slope, soft: div(4194304, slope + (slope >> 2) + 1), c, up }); // the first LED of a wall is as near as its top, so that a step is never thinner than that
   }
