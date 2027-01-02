@@ -45,7 +45,7 @@ const CROWD = [63, 16]; // how much closer they all stand for K1 and for K3, 204
 const CRUISE = 136000, GRIP = 3072, LEVEL = [-9437184, 320], CLIMB = 2000; // how fast the tray turns to where it is to be tipped, 2^32 to a round in a 1024th of a second, and how soon it has that speed, 2^20 to at once. And how high up the tray the ridge comes to stand each time, from so low to 65536 times so much higher, and how fast it goes there, 2^24 to twice as close
 const DRIFT = 70000, HEAVE = 353793; // while it waits the tray goes on the same way at a round in 60 seconds, and it breathes once in 12, 2^32 to a round in a 1024th of a second
 const STAY = [5000, 1700], HOP = [10923, 5461]; // how long until it tips again, at least and up to so much more, and how far round, 65536 to a turn
-const ALONG = [1600, 560], ROLL = [96, 33, 64, 240]; // how fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them, and K4
+const ALONG = [1600, 560], ROLL = [96, 33, 64, 240]; // how fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them, and K3 and K4
 const CALM = 1434, SHOVE = 5215, FLING = 330000, WARM = 102, FRONT = 58, AHEAD = 1536, AGAIN = 1024; // a tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow
 const ROOM = [1340, 104858, 29491], GRAIN = [172, 100000, 93000], GROWN = 374; // from one point to the next where the tray pulls nothing, and from the middle of a point to its edge, 256 to an LED, with K2 down. And how often K2 doubles them by itself and by its square, 65536 to once. And the edge as it opens
 const LEAST = -448, MANY = 1280, LAST = 832; // how close the points stand is counted in steps, 128 to twice as close, from so few and so many of them. With two heaps each is counted up to so many
@@ -168,8 +168,8 @@ export function update(dt, input, params) {
   }
   run([-ki, kr], H / 2, (i, a, b, c, d) => { er[63 - i] = a, ei[63 - i] = b, vr[63 - i] = -d, vi[63 - i] = c; });
   run([ki, -kr], H / 2, (i, a, b, c, d) => { er[64 + i] = a, ei[64 + i] = b, vr[64 + i] = d, vi[64 + i] = -c; });
-  s.du = (s.along + k1 * ROLL[0] + k4 * ROLL[2]) | 0, s.dq = (s.across + k1 * ROLL[1] + k4 * ROLL[3]) | 0;
-  s.split = (two(s, k3) - 16384) >> 1; // K3 sends the second heap in a little at first, where it comes upon the loners, and most at the end
+  s.du = (s.along + k1 * ROLL[0] + k4 * ROLL[2]) | 0, s.dq = (s.across + k1 * ROLL[1] + (k4 + k3) * ROLL[3]) | 0;
+  s.split = (2560 * k3 - (((k3 * (k3 >> 2)) >> 16) * 2048)) >> 14; // K3 sends the second heap in at once and ever a little slower
   s.link = k4 < 2621 ? k4 * 3 : 7864 + (((k4 - 2621) * 3221) >> 12); // and K4 does most in its first clicks
   const crowd = (k1 * CROWD[0] + k3 * CROWD[1]) >> 5, anew = crowd !== s.seen1 || k2 !== s.seen2 || k4 !== s.seen4;
   if (anew) s.seen1 = crowd, s.seen2 = k2, s.seen4 = k4, grade(s, two(s, -crowd), k2, s.link >> 2);

@@ -52,7 +52,7 @@ constexpr int32_t CRUISE = 136000, GRIP = 3072, LEVEL[2] = {-9437184, 320}, CLIM
 constexpr int32_t DRIFT = 70000, HEAVE = 353793;
 // How long until it tips again, at least and up to so much more, and how far round, 65536 to a turn.
 constexpr int32_t STAY[2] = {5000, 1700}, HOP[2] = {10923, 5461};
-// How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them, and K4.
+// How fast the rows run along themselves and across, 2^22 to a point in a 1024th of a second, and how far K1 rolls them, and K3 and K4.
 constexpr int32_t ALONG[2] = {1600, 560}, ROLL[4] = {96, 33, 64, 240};
 // A tap: how long before the next counts in full, how far round the tray tips, how fast it sets off, how much hotter the wave is, 512 to the whole scale, how fast it runs, 256 to an LED in a 1024th of a second, how far ahead it starts, and how soon another may follow.
 constexpr int32_t CALM = 1434, SHOVE = 5215, FLING = 330000, WARM = 102, FRONT = 58, AHEAD = 1536, AGAIN = 1024;
@@ -280,8 +280,8 @@ void update(float dt, const InputFrame& input) {
     tr_[i] = a + b, tr_[63 - i] = a - b, ti_[i] = c + d, ti_[63 - i] = c - d;
   }
   run({-ki, kr}, H / 2, 63, -1, true), run({ki, -kr}, H / 2, 64, 1, true);
-  du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0]) + by(k4, ROLL[2])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]) + by(k4, ROLL[3]));
-  split_ = (two(k3) - 16384) >> 1;  // K3 sends the second heap in a little at first, where it comes upon the loners, and most at the end
+  du_ = (int32_t)((uint32_t)along_ + by(k1, ROLL[0]) + by(k4, ROLL[2])), dq_ = (int32_t)((uint32_t)across_ + by(k1, ROLL[1]) + by(k4 + k3, ROLL[3]));
+  split_ = (2560 * k3 - (((k3 * (k3 >> 2)) >> 16) * 2048)) >> 14;  // K3 sends the second heap in at once and ever a little slower
   link_ = k4 < 2621 ? k4 * 3 : 7864 + (((k4 - 2621) * 3221) >> 12);  // and K4 does most in its first clicks
   const int32_t crowd = (k1 * CROWD[0] + k3 * CROWD[1]) >> 5;
   const bool anew = crowd != seen1_ || k2 != seen2_ || k4 != seen4_;
