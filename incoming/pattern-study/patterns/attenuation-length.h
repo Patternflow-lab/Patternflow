@@ -42,11 +42,11 @@ constexpr float LOW_[4] = {-0.25f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] 
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
 // The three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
-constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 38587597, 33554432};
+constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 9646899, 33554432};
 // How thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two.
-constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 2;
+constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 4;
 // How far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock.
-constexpr int32_t LEAN[4] = {1900, 6500, 3300, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
+constexpr int32_t LEAN[4] = {3300, 5100, 3300, 1100}, ACROSS[3] = {16384, 14400, 1565}, TURN[3] = {3650, 1300, 600};
 // How fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends.
 constexpr int32_t SWINGS = 10; constexpr uint32_t SLOW[SWINGS] = {60, 15, 18, 22, 28, 36, 31, 41, 47, 53};
 // How hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut.
@@ -171,8 +171,8 @@ template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
       const int32_t d = (u0 - ((s.r[0] * t) >> 8) + high_[f][plate & 31] + ((high_[f][((c >> 16) * 7 + plate * 11) & 1023] * loose_) >> 14)) & 65535;
       if ((z <= left2_ + 64) & (d <= TALL + 16)) {
         if (BUT && f * 32 + (plate & 31) == but) t += (((d + 65536 - TALL) * s.inv[0]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip((WANE - d) >> 1, t, DEEP - 1), there = (d >> FADE) + most(t - 2400, 0), end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
-      } else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (14 + MANY)) + 1, side = 1;
+        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much_) & 255), left = clip((WANE - d) >> 1, t, DEEP - 1), there = (d + ((t * s.inv[0]) >> 8)) >> FADE, end = t; if (side == 3) there = least(there, (v * s.edge) >> 12); break; }
+      } else if (z > left2_ + 64) t += (((z - left2_) * s.inv[1]) >> (12 + MANY)) + 1, side = 1;
       else {
         const int32_t to = t + (((d - TALL) * s.inv[0]) >> 14) + 1;
         if (t && to >= out && to - out < shut_ && to < end) { hit = f * 4 << 16, left = end = to, there = 256; break; }

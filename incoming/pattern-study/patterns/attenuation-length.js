@@ -36,9 +36,9 @@ const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const LOW = [-0.25, 0, -1, 0.06], SPAN = [52429, 32768, 32768, 69719]; // where the four knobs start, and what takes each from there to 65536
 const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
-const PER = [6800, 8500, 28600], RATE = [1862, 1781, 4096], BACK = [36909876, 38587597, 33554432]; // the three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is
-const THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 2; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
-const LEAN = [1900, 6500, 3300, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
+const PER = [6800, 8500, 28600], RATE = [1862, 1781, 4096], BACK = [36909876, 9646899, 33554432]; // the three ways a plate goes: up and down its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is
+const THICK = 4400, TALL = 56000, MANY = 3, WANE = 3200, FADE = 4; // how thick a plate is, how tall and how long, 65536 to the way to the next one. And how many needles it can be cut into, as a power of two
+const LEAN = [3300, 5100, 3300, 1100], ACROSS = [16384, 14400, 1565], TURN = [3650, 1300, 600]; // how far the plates lie over with K3 down, what it adds and how far they rock, 65536 to a turn. How far K4 turns the second stack and how far that rocks. How far both turn back and forth, how far a plate's sides slant, and how far those rock
 const SLOW = [60, 15, 18, 22, 28, 36, 31, 41, 47, 53]; // how fast each of the slow swings goes, 4194304 to a round in 1024ths of a second. The last four run along the bends
 const PUSH = 3600000, HELD = [2867, 6]; // how hard a stack is pushed up, and what holds it back: always so much, and so much for every LED that is being cut
 const RUN = 8, PULSE = 800, FULL = 1229; // how far down a pulse gets in 1024ths of a second, how long it is, and how long before a tap counts in full
@@ -155,14 +155,14 @@ export function draw(display, params) {
       do { // one plate after another. A way down that is beside one, or in a gap of it, moves to where the plate begins, if it is still in it there
         const b = u1 - ((r[j + 1] * t) >> 8) + ((lag[f * 32 + (plate & 31)] * (gone >> 2)) >> 15), c = (b << MANY) - half, z = c & 65535;
         const d = (u0 - ((r[j] * t) >> 8) + high[f * 1024 + (plate & 31)] + ((high[f * 1024 + (((c >> 16) * 7 + plate * 11) & 1023)] * (gone >> 2)) >> 14)) & 65535;
-        if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (14 + MANY)) + 1, side = 1;
+        if (z > left + 64) t += (((z - left) * inv[j + 1]) >> (12 + MANY)) + 1, side = 1;
         else if (d > TALL + 16) { // over the next wall of the same plate. Where the gap between the two is too thin to be seen whole, the lower one begins at once
           const to = t + (((d - TALL) * inv[j]) >> 14) + 1;
           if (t && to >= out && to - out < shut && to < end) { hit = (f * 4) << 16, left0 = end = to, there = 256; break; }
           t = to, side = 0;
         }
         else if (f * 32 + (plate & 31) === but) t += (((d + 65536 - TALL) * inv[j]) >> 14) + 1, side = 0, but = -1;
-        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), left0 = clip((WANE - d) >> 1, t, DEEP - 1), there = (d >> FADE) + max(t - 2400, 0), end = t; if (side === 3) there = min(there, (v * edge[f]) >> 12); break; }
+        else { hit = ((f * 4 + side) << 16) | ((plate & 31) << 8) | ((c >> much) & 255), left0 = clip((WANE - d) >> 1, t, DEEP - 1), there = (d + ((t * inv[j]) >> 8)) >> FADE, end = t; if (side === 3) there = min(there, (v * edge[f]) >> 12); break; }
         if (t >= out) plate--, out += inv[j + 2] * 2, t = out - ((THICK * inv[j + 2]) >> 15) + 1, side = 2;
       } while (t < end);
     }
