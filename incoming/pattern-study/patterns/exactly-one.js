@@ -21,12 +21,12 @@
 // Round:   834
 // ===============================
 // @matrix 64x128
-// @knobs Stretch=-1..1, Glow=0..4, Fold=0..1, Swell=0.06..1
+// @knobs Stretch=-1..1, Glow=0..4, Glass=0..1, Swell=0.06..1
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 //
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up it slides along the crests of three long waves that run slantwise over the panel, each taking on what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
+// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them and cools as they do. Up here the whole panel is a window
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 const W = 64, H = 128, NX = 35, NY = 57, X0 = 17, Y0 = 28, SP = 192; // the sticks' middles stand on a grid, 192 to a step and 64 to an LED. X0, Y0 is the middle of the panel
@@ -39,7 +39,6 @@ const RUSH = [224, 4096, 6]; // how fast the ends go, 65536 to a stick's half in
 const CALM = [6, 12, 12]; // how many rounds after the last stick was laid another is, when fewer ends than the third are at it, and when there are more
 const WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244; // a ring of heat gets so far in a millisecond, 1024 to an LED, warms a stick for so many of them, is over after so many and has all its strength again after so many, and how hot it makes one
 const BALL = [448, 3008], SWOLLEN = 96; // how far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again
-const FOLDS = [[466, -10, 9, 41553], [458, -9, -6, 61225], [434, 3, -12, 25526]]; // the long waves the lace slides on, one after the other, each along its own crests so that nothing is pulled apart: how far each takes it at most, how much of a turn of it lies between two places a 64th of an LED apart, across and down, 65536 to all of it, and where in it the middle is
 const MORE = 260; // how far past its neighbour half a stick goes
 const ENDS = 768; // as many as can grow at once
 const INK = [[0, 0], [36, 0x080024], [87, 0x480054], [138, 0xc4004e], [189, 0xff3668], [230, 0xffc4c4], [255, 0xfffcf6]];
@@ -53,14 +52,14 @@ export function setup(params) {
     age: new Uint8Array(n).fill(NONE), old: new Uint8Array(n).fill(NONE),
     ends: new Uint16Array(ENDS), count: 0, next: new Uint16Array(ENDS), f: 0, rate: 700 * 256, last: 0, seen: 1, glow: 7680, life: 30,
     wx: new Int32Array(WAVES), wy: new Int32Array(WAVES), wt: new Int32Array(WAVES).fill(-1), ws: new Int32Array(WAVES), wave: 0, rest: REST,
-    tone: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129), sines: new Int16Array(1024),
+    tone: new Uint32Array(256), ease: new Uint16Array(65), key: new Uint8Array(W * H), wider: new Int32Array(129),
+    rows: new Uint8Array(W * 5), pane: new Uint8Array(W * H).fill(255), wait: 0,
   };
   for (let i = 0, j = 1; i < 256; i++) {
     while (i > INK[j][0]) j++;
     const [a, from] = INK[j - 1], [b, into] = INK[j];
     s.tone[i] = mix(from, into, div((i - a) * 256, b - a));
   }
-  for (let i = 0; i < 1024; i++) s.sines[i] = sine(i * 64);
   const down = deal(s, 25), o = (Y0 - 12 + down) * NX + X0 - 5 + deal(s, 11);
   s.age[o] = 0, s.ends[0] = o, s.count = 1;
 }
@@ -68,12 +67,6 @@ function deal(s, n) { // chance, from 0 to n - 1
   let h = imul(s.seed ^ 5, 2654435761) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0, h = imul(h, 1274126177) >>> 0, h = (h ^ (h >>> 13)) >>> 0, s.seed = h;
   return floor((((h >>> 8) & 65535) * n) / 65536);
-}
-function sine(t) { // 65536 to a turn, 16384 to one
-  let x = t & 16383;
-  if (t & 16384) x = 16384 - x;
-  const q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
-  return t & 32768 ? -r : r;
 }
 function long(x, y) { // how long the way x, y is, to one in seventy
   const a = max(abs(x), abs(y)), b = min(abs(x), abs(y));
@@ -128,7 +121,7 @@ export function update(dt, input, params) {
     const to = floor(clip(knob[i] ?? [0, 2, 0, 0.06][i], LOW[i], HIGH[i]) * 65536 + 0.5), d = to - at[i];
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
-  s.on = 1;
+  s.on = 1, s.wait = min(s.wait + ms, 1000);
   const k2 = at[1], of = (k2 >> 3) & 16383; // seven and a half rounds at the bottom, thirty in the middle and 120 up here
   s.glow = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   s.life = clip(s.glow >> 8, OLD[0], OLD[1]);
@@ -149,17 +142,16 @@ export function update(dt, input, params) {
 }
 
 export function draw(display, params) {
-  const s = params.st, { at, age, old, ease, key, glow, wider, sines } = s;
+  const s = params.st, { at, age, old, ease, key, glow, wider, rows, pane } = s;
   const k1 = at[0], k3 = at[2] >> 1, k4 = min((max(at[3] - 3932, 0) * 1089) >> 12, 16384);
   const wide = (65536 + k1) >> 2, shut = max(16384 - wide, 0) >> 6, gather = (shut * shut * GATHER) >> 16; // how far the light has run out along the sticks, 16384 to where they meet and as much again to the end of the turn. How much of what it lacks to white heat one gets as it is drawn in
-  const slid = k3 + (((k3 * (32768 - k3)) >> 15) * 5 >> 3), fold = FOLDS.map((w) => [w[1], w[2], w[3], -((((slid * w[0]) >> 15) * w[2]) >> 4), (((slid * w[0]) >> 15) * w[1]) >> 4]), extra = (k3 * 2 + 32767) >> 15; // how far the lace has slid, more than half as fast again at first as if it went evenly, how far that is across and down on each of the waves, and how many sticks more that brings in over the rim
   const beyond = wide > 16384, fall = ((beyond ? MORE : SP - 32) * SOFT) >> 8, open = beyond ? wide - 16384 : wide;
   const near = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past = near - fall, dark = clip(past, 0, 256); // how bright a stick is next to its middle or past its neighbour, and at its end, 256 and over to all of it
   const f = s.f >> 8, cool = div(16711680, glow); // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const lost = 255 - ((max(at[1] - 49152, 0) * 60) >> 16); // how much colder than a stick the LEDs beside it are
   const even = min(k4 >> 2, 256);
-  for (let i = 0; i <= 64; i++) { // how bright an LED is that has i 64ths of a stick. Half of one is seven eighths of all its light, or the lines would blink on their way from one LED to the next. With less than half of one it is much darker, or they would be twice as thick as soon as the waves take them off their rows. Only where the lace is pushed up does it keep more
-    const more = 256 - ((64 - i) ** 3 >> 10), less = i < 32 ? (i * i * 7) >> 5 : more;
+  for (let i = 0; i <= 64; i++) { // how bright an LED is that has i 64ths of a stick. As the lace is pushed up and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next. The first clicks go easier on the one that has next to nothing of it
+    const less = 256 - (((64 - i) * (64 - i)) >> 4), more = 256 - ((64 - i) ** 3 >> 10);
     ease[i] = less + (((more - less) * even) >> 8);
   }
   const more = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14), flat = div(268435456, 16384 + more); // how much wider the middle is than it was, how far out that goes, and how close together the lines lie at its rim
@@ -183,13 +175,7 @@ export function draw(display, params) {
     }
     return hot;
   };
-  const bend = () => { // where that is seen with the lace in its waves and pushed up in the middle, and how close together the lines lie there, 16384 for not at all
-    if (k3) {
-      for (let i = 0; i < 3; i++) {
-        const w = fold[i], high = sines[((px * w[0] + py * w[1] + w[2]) >> 6) & 1023];
-        px += (high * w[3]) >> 14, py += (high * w[4]) >> 14;
-      }
-    }
+  const bend = () => { // where that is seen with the lace pushed up in the middle, and how close together the lines lie there, 16384 for not at all
     press = 16384;
     if (!k4) return;
     const q = (long(px, py) * reached) >> 16;
@@ -236,18 +222,41 @@ export function draw(display, params) {
     bend();
     stroke(2048 + ax, 4096 + ay, 2048 + px, 4096 + py, len, (min(112 + (((p0 + press) * 80) >> 14), 256) * lit) >> 8, c0, (heat + hotter) >> 1, hotter - heat);
   };
-  for (let j = Y0 - 23 - extra; j <= Y0 + 23 + extra; j++) {
-    for (let i = X0 - 13 - extra; i <= X0 + 13 + extra; i++) {
+  for (let j = Y0 - 23; j <= Y0 + 23; j++) {
+    for (let i = X0 - 13; i <= X0 + 13; i++) {
       const o = j * NX + i, a = age[o];
       if (a === NONE) continue;
       if (!a && old[o] < NONE) stick(i, j, old[o] * 256 + f, 256);
       stick(i, j, a * 256 + f, a ? 256 : f);
     }
   }
-  for (let o = 0, y = 0; y < H; y++) for (let x = 0; x < W; x++, o++) {
-    let h = key[o];
-    if (lost < 255) h = max(h, max(x ? key[o - 1] : 0, x < W - 1 ? key[o + 1] : 0, y ? key[o - W] : 0, y < H - 1 ? key[o + W] : 0) - lost);
-    const c = s.tone[h];
-    display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+  const edge = k3 ? ((k3 * 136) >> 9) + 128 : 0, rise = min(s.wait * 2, 255), thin = 256 - (shut >> 2); // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
+  s.wait = 0;
+  const widen = (y) => { // the warmest of the five LEDs about each in a row
+    for (let x = 0, to = ((y + 5) % 5) * W, o = y * W; x < W; x++, to++, o++) {
+      let m = 0;
+      if (y >= 0 && y < H) for (let d = max(-2, -x); d <= 2 && x + d < W; d++) m = max(m, key[o + d]);
+      rows[to] = m;
+    }
+  };
+  if (edge) for (let y = -2; y < 2; y++) widen(y);
+  else pane.fill(255);
+  for (let o = 0, y = 0; y < H; y++) {
+    if (edge) widen(y + 2);
+    for (let x = 0; x < W; x++, o++) {
+      const glass = clip(((edge - (abs(2 * x - 63) * 2 + abs(2 * y - 127)) * 32) * 102) >> 8, 0, 256);
+      let h = 0;
+      if (glass < 256) {
+        h = key[o];
+        if (lost < 255) h = max(h, max(x ? key[o - 1] : 0, x < W - 1 ? key[o + 1] : 0, y ? key[o - W] : 0, y < H - 1 ? key[o + W] : 0) - lost);
+      }
+      if (glass) {
+        const by = (max(rows[x], rows[x + W], rows[x + 2 * W], rows[x + 3 * W], rows[x + 4 * W]) * thin) >> 8, turn = (glass * 3) >> 1;
+        pane[o] = min(by, pane[o] + rise);
+        h = max((h * clip(384 - turn, 0, 256)) >> 8, (max(pane[o] - key[o], 0) * min(turn, 256)) >> 8);
+      } else pane[o] = 255;
+      const c = s.tone[h];
+      display.setPixel(x, y, c >>> 16, (c >> 8) & 255, c & 255);
+    }
   }
 }

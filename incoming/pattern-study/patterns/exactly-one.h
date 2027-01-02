@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Fold. How far the lace is drawn out of its squares. It opens down here, where all of it hangs straight. On the way up it slides along the crests of three long waves that run slantwise over the panel, each taking on what the last has done. Halfway it hangs like a net in a slow river. Up here its rows run in curls, and no two squares have the same shape
+// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them and cools as they do. Up here the whole panel is a window
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -30,7 +30,7 @@
 
 namespace ExactlyOne {
 const char* NAME = "Exactly One";
-const char* const KNOB_LABELS[4] = {"Stretch", "Glow", "Fold", "Swell"};
+const char* const KNOB_LABELS[4] = {"Stretch", "Glow", "Glass", "Swell"};
 constexpr bool ABSOLUTE_READY = true;
 constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
@@ -49,8 +49,6 @@ constexpr int32_t CALM[3] = {6, 12, 12};
 constexpr int32_t WAVES = 3, SPREAD = 215, RISE = 180, LAST = 460, REST = 900, SHINE = 244;
 // How far from the middle the lace is pushed up, 64 to an LED: so far at once, and so much more by the end of the turn. And how much wider the middle gets by then, 64 to as wide again.
 constexpr int32_t BALL[2] = {448, 3008}, SWOLLEN = 96;
-// The long waves the lace slides on, one after the other, each along its own crests so that nothing is pulled apart: how far each takes it at most, how much of a turn of it lies between two places a 64th of an LED apart, across and down, 65536 to all of it, and where in it the middle is.
-constexpr int32_t FOLDS[3][4] = {{466, -10, 9, 41553}, {458, -9, -6, 61225}, {434, 3, -12, 25526}};
 // How far past its neighbour half a stick goes.
 constexpr int32_t MORE = 260;
 // Of 256, how near to white heat a stick gets when all of it is in one point, however old it is.
@@ -64,7 +62,7 @@ constexpr int32_t ENDS = 768;
 struct Stop { int32_t at; uint32_t c; };
 constexpr Stop INK[7] = {{0, 0}, {36, 0x080024}, {87, 0x480054}, {138, 0xc4004e}, {189, 0xff3668}, {230, 0xffc4c4}, {255, 0xfffcf6}};
 
-float stretchK = 0.0f, glowK = 2.0f, foldK = 0.0f, swellK = 0.06f;  // where the Lab opens them
+float stretchK = 0.0f, glowK = 2.0f, glassK = 0.0f, swellK = 0.06f;  // where the Lab opens them
 
 static int32_t at_[4], on_, part_, f_, rate_, last_, seen_, glow_, life_, count_, wave_;
 static uint32_t seed_;
@@ -72,10 +70,11 @@ static uint8_t age_[SPOTS_ALL], old_[SPOTS_ALL];  // how many rounds ago a stick
 static uint16_t ends_[ENDS], next_[ENDS];
 static int32_t wx_[WAVES], wy_[WAVES], wt_[WAVES], ws_[WAVES], rest_;
 static uint32_t tone_[256];
-static int16_t sines_[1024];
 static uint16_t ease_[65];  // how bright so many 64ths of an LED's worth of a stick are, 256 to a whole one
 constexpr int32_t WIDE = W + 2;  // a line may run half over the rim, so there is one LED more on every side
 static uint8_t key_[WIDE * (H + 2)];  // how warm an LED is
+static uint8_t rows_[5][W], pane_[W * H];  // the warmest LED near each in a row, for five rows, and how warm a pane is
+static int32_t wait_;
 
 static inline int32_t clip(int32_t v, int32_t a, int32_t b) { return v < a ? a : v > b ? b : v; }
 static inline int32_t mag(int32_t v) { return v < 0 ? -v : v; }
@@ -86,12 +85,6 @@ static int32_t deal(int32_t n) {  // chance, from 0 to n - 1
   uint32_t h = (seed_ ^ 5u) * 2654435761u;
   h ^= h >> 15, h *= 1274126177u, h ^= h >> 13, seed_ = h;
   return (int32_t)((((h >> 8) & 65535u) * (uint32_t)n) >> 16);
-}
-static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
-  int32_t x = t & 16383;
-  if (t & 16384) x = 16384 - x;
-  const int32_t q = (x * x) >> 14, r = (x * (25733 - ((q * (10538 - ((q * 1189) >> 14))) >> 14))) >> 14;
-  return t & 32768 ? -r : r;
 }
 static inline int32_t longer(int32_t x, int32_t y) {  // how long the way x, y is, to one in seventy
   x = mag(x), y = mag(y);
@@ -147,13 +140,14 @@ void setup() {
     tone_[i] = mix(INK[j - 1].c, INK[j].c, (i - INK[j - 1].at) * 256 / (INK[j].at - INK[j - 1].at));
   }
   memset(age_, NONE, sizeof age_), memset(old_, NONE, sizeof old_);
-  for (int32_t i = 0; i < 1024; i++) sines_[i] = (int16_t)sine(i * 64);
+  memset(pane_, 255, sizeof(pane_));
+  wait_ = 0;
   const int32_t down = deal(25), o = (Y0 - 12 + down) * NX + X0 - 5 + deal(11);
   age_[o] = 0, ends_[0] = (uint16_t)o, count_ = 1;
 }
 
 void update(float dt, const InputFrame& input) {
-  float* const knob[4] = {&stretchK, &glowK, &foldK, &swellK};
+  float* const knob[4] = {&stretchK, &glowK, &glassK, &swellK};
   part_ += clip(PFMath::ifloor(dt * 1000000.0f + 0.5f), 0, 100000);
   const int32_t ms = part_ / 1000;
   part_ -= ms * 1000;
@@ -163,6 +157,7 @@ void update(float dt, const InputFrame& input) {
     at_[i] = !on_ || mag(d) < 128 ? to : at_[i] + d * ms / (ms + 40);
   }
   on_ = 1;
+  wait_ = least(wait_ + ms, 1000);
   const int32_t k2 = at_[1], of = (k2 >> 3) & 16383;  // seven and a half rounds at the bottom, thirty in the middle and 120 up here
   glow_ = ((1920 * (16384 + ((of * (36864 + ((of * 12288) >> 14))) >> 14))) >> 14) << (2 * (k2 >> 17));
   life_ = clip(glow_ >> 8, OLD[0], OLD[1]);
@@ -185,7 +180,6 @@ void update(float dt, const InputFrame& input) {
 
 static bool beyond_;  // whether the light has run past the sticks' neighbours
 static int32_t near_, past_, dark_;  // how bright a stick is next to its middle or past its neighbour, there without the limits, and at its end, 256 and over to all of it
-static int32_t fold_[3][2], folded_;  // how far the long waves take the lace
 static int32_t gather_, cool_, swell_, flat_, reached_, px_, py_, press_;
 static int32_t wider_[129];  // how much wider the middle is than it was at every 128th of the way out to the rim
 static bool running_;
@@ -206,15 +200,7 @@ static int32_t ring(int32_t x, int32_t y) {  // how hot the rings have made what
   }
   return hot;
 }
-static inline void bend() {  // where that is seen with the lace in its waves and pushed up in the middle, and how close together the lines lie there, 16384 for not at all
-  if (folded_) {
-    int32_t x = px_, y = py_;
-    for (int32_t i = 0; i < 3; i++) {
-      const int32_t high = sines_[((x * FOLDS[i][1] + y * FOLDS[i][2] + FOLDS[i][3]) >> 6) & 1023];
-      x += (high * fold_[i][0]) >> 14, y += (high * fold_[i][1]) >> 14;
-    }
-    px_ = x, py_ = y;
-  }
+static inline void bend() {  // where that is seen with the lace pushed up in the middle, and how close together the lines lie there, 16384 for not at all
   press_ = 16384;
   if (!swell_) return;
   const int32_t q = (longer(px_, py_) * reached_) >> 16;
@@ -287,6 +273,19 @@ static void stick(int32_t i, int32_t j, int32_t a, int32_t part) {
   stroke(2048 + ax, 4096 + ay, 2048 + px_, 4096 + py_, len, (least(112 + (((p0 + press_) * 80) >> 14), 256) * lit) >> 8, c0, (heat + hotter) >> 1, hotter - heat);
 }
 
+static void widen(int32_t y) {  // the warmest of the five LEDs about each in a row
+  uint8_t* const to = rows_[(y + 5) % 5];
+  if (y < 0 || y >= H) { memset(to, 0, W); return; }
+  uint8_t row[W + 4] = {0};
+  memcpy(row + 2, key_ + (y + 1) * WIDE + 1, W);
+  int32_t a = most(row[0], row[1]), b = most(row[1], row[2]);
+  for (int32_t x = 0; x < W; x++) {
+    const int32_t c = most(row[x + 2], row[x + 3]);
+    to[x] = (uint8_t)most(most(a, c), row[x + 4]);
+    a = b, b = c;
+  }
+}
+
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
   const int32_t k1 = at_[0], k4 = least((most(at_[3] - 3932, 0) * 1089) >> 12, 16384);
@@ -297,19 +296,12 @@ void draw() {
   beyond_ = wide > 16384;
   const int32_t fall = ((beyond_ ? MORE : SP - 32) * SOFT) >> 8, open = beyond_ ? wide - 16384 : wide;
   near_ = open ? DARK + ((open * (256 - DARK + fall)) >> 14) : 0, past_ = near_ - fall, dark_ = clip(past_, 0, 256);
-  const int32_t extra = (k3 * 2 + 32767) >> 15;  // how many sticks more the waves bring in over the rim
-  const int32_t slid = k3 + (((k3 * (32768 - k3)) >> 15) * 5 >> 3);  // how far the lace has slid, more than half as fast again at first as if it went evenly
-  for (int32_t i = 0; i < 3; i++) {
-    const int32_t by = (slid * FOLDS[i][0]) >> 15;
-    fold_[i][0] = -((by * FOLDS[i][2]) >> 4), fold_[i][1] = (by * FOLDS[i][1]) >> 4;
-  }
-  folded_ = k3;
   const int32_t f = f_ >> 8;
   cool_ = 16711680 / glow_;  // how much a stick cools in a round. Its end is a round younger than its middle, and that much warmer
   const int32_t lost = 255 - ((most(at_[1] - 49152, 0) * 60) >> 16);  // how much colder than a stick the LEDs beside it are
   const int32_t even = least(k4 >> 2, 256);
-  for (int32_t i = 0; i <= 64; i++) {  // how bright an LED is that has i 64ths of a stick. Half of one is seven eighths of all its light, or the lines would blink on their way from one LED to the next. With less than half of one it is much darker, or they would be twice as thick as soon as the waves take them off their rows. Only where the lace is pushed up does it keep more
-    const int32_t none = 64 - i, more = 256 - (none * none * none >> 10), less = i < 32 ? (i * i * 7) >> 5 : more;
+  for (int32_t i = 0; i <= 64; i++) {  // how bright an LED is that has i 64ths of a stick. As the lace is pushed up and its lines run between the LEDs, seven eighths for a half, or they would blink on their way from one to the next. The first clicks go easier on the one that has next to nothing of it
+    const int32_t none = 64 - i, less = 256 - ((none * none) >> 4), more = 256 - (none * none * none >> 10);
     ease_[i] = (uint16_t)(less + (((more - less) * even) >> 8));
   }
   const int32_t swollen = root(k4 * 4) * SWOLLEN, ball = BALL[0] + ((k4 * BALL[1]) >> 14);  // how much wider the middle is than it was, and how far out that goes
@@ -318,8 +310,8 @@ void draw() {
   swell_ = k4, running_ = false;
   for (int32_t i = 0; i < WAVES; i++) running_ |= wt_[i] >= 0;
   memset(key_, 0, sizeof key_);
-  for (int32_t j = Y0 - 23 - extra; j <= Y0 + 23 + extra; j++) {
-    for (int32_t i = X0 - 13 - extra, o = j * NX + i; i <= X0 + 13 + extra; i++, o++) {
+  for (int32_t j = Y0 - 23; j <= Y0 + 23; j++) {
+    for (int32_t i = X0 - 13, o = j * NX + i; i <= X0 + 13; i++, o++) {
       const int32_t a = age_[o];
       if (a == NONE) continue;
       if (!a && old_[o] < NONE) stick(i, j, old_[o] * 256 + f, 256);
@@ -328,12 +320,30 @@ void draw() {
   }
   memset(key_, 0, WIDE), memset(key_ + (H + 1) * WIDE, 0, WIDE);  // what was drawn just outside the panel lights nothing in it
   for (int32_t y = 1; y <= H; y++) key_[y * WIDE] = key_[y * WIDE + W + 1] = 0;
-  for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) for (int32_t x = 0; x < W; x++, o++) {
-    const uint8_t* at = key_ + o;
-    int32_t h = *at;
-    if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
-    const uint32_t c = tone_[h];
-    PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+  const int32_t edge = k3 ? ((k3 * 136) >> 9) + 128 : 0, rise = least(wait_ * 2, 255), thin = 256 - (shut >> 2);  // how far from the middle the lace is glass, 64 to an LED and half as far across as up and down. It goes over from one to the other within ten. And a pane takes an eighth of a second to warm up, or a whole square would light at once where a new stick is laid, and gets up to a quarter less where the sticks are drawn in to points, for the light of one is spread over all of it
+  wait_ = 0;
+  if (edge) for (int32_t y = -2; y < 2; y++) widen(y);
+  else memset(pane_, 255, sizeof(pane_));
+  uint8_t* pane = pane_;
+  for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) {
+    if (edge) widen(y + 2);
+    const int32_t down = mag(2 * y - 127);
+    for (int32_t x = 0; x < W; x++, o++, pane++) {
+      const uint8_t* at = key_ + o;
+      const int32_t glass = edge ? clip(((edge - (mag(2 * x - 63) * 2 + down) * 32) * 102) >> 8, 0, 256) : 0;
+      int32_t h = 0;
+      if (glass < 256) {
+        h = *at;
+        if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
+      }
+      if (glass) {
+        const int32_t by = (most(most(most(rows_[0][x], rows_[1][x]), most(rows_[2][x], rows_[3][x])), rows_[4][x]) * thin) >> 8, turn = (glass * 3) >> 1, has = least(by, *pane + rise);
+        *pane = (uint8_t)has;
+        h = most((h * clip(384 - turn, 0, 256)) >> 8, (most(has - *at, 0) * least(turn, 256)) >> 8);
+      } else if (edge) *pane = 255;
+      const uint32_t c = tone_[h];
+      PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+    }
   }
   PFCanvas::present();
 }
