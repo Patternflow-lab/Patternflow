@@ -20,15 +20,15 @@
 // Round:   833
 // ===============================
 // @matrix 64x128
-// @knobs Press=-1..3, Slab=0..3, Clear=0..1, Crowd=0.06..1
-// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
+// @knobs Press=-1..3, Slab=0..3, Clear=0..1, Split=0.06..1
+// Buttons: K4 tap sends a ring out from the gap nearest the middle. It sets off in the frame it is pressed and runs over the panel at one speed in half a second. Every gap it passes burns three times as bright for a moment, and the slabs it passes are shoved outward. A tap soon after another is weaker
 //
-// Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens halfway. Up here they are pressed together and all that is left is thin bright slits
+// Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a quarter of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. Then they are blocks with corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
 // Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up the light comes through the slabs and only a dark line is left around each. Up here the gaps are black and the slabs glow from their faces inward
-// Knob 4: Crowd. How many there are. It opens down here with a few big ones. On the way up those shrink and small ones come in between, one after another, until there are twice as many and the gaps are short strokes all over
+// Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first click cuts each of them in two from end to end, and the cut is lit. On the way up the halves move apart, turn away from each other and get shorter. Up here there are twice as many and the gaps are short strokes all over
 
-const W = 64, H = 128, BIG = 10, SMALL = 10, N = BIG + SMALL; // how many bodies there are, and how many of them only come with K4
+const W = 64, H = 128, N = 10; // how many bodies there are. K4 makes two of each
 const TX = 72 * 65536, TY = 136 * 65536; // the room they are in, 65536 to an LED. What leaves it on one side comes in on the other, outside the panel
 const { max, min, abs, floor, imul, trunc, clz32 } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -38,7 +38,7 @@ const HOLD = 110000; // how hard a body can be pressed before it gives way
 const RIDGE = 640; // how wide the ridge is between two sides of a body, 256 to an LED
 const RUN = 44, LAST = 520, FULL = 1000, SHOVE = 450000, UP = 120; // how fast a tap runs out, 256 LEDs to 1024, how long it lasts, how long before another counts in full, how hard it shoves what it passes and how long it takes to come up
 const FAST = 280000; // the fastest a body goes, 17 LEDs a second, and its ends hardly turn faster
-const GLIDE = 136; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
+const GLIDE = 110; // the picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves
 const FAR = 3584; // from how far off they still draw each other in, 256 to an LED
 const REACH = [256, 118, 145, 80]; // how many sixteenths of an LED the light of a face reaches, what K1 adds to it when it is down and takes from it when it is up, and what K4 takes from it
 const INK = [
@@ -74,18 +74,19 @@ export function setup(params) {
   const s = params.st = {
     k: new Int32Array(4), to: new Int32Array(4), left: new Int32Array(4), on: 0, part: 0, seed: floor(Math.random() * 4294967296) >>> 0,
     waves: [0, 1, 2, 3].map(() => ({ age: LAST, x: 0, y: 0, loud: 0, now: 0 })), next: 0, calm: FULL, near: 0, spotx: 0, spoty: 0,
-    stir: new Uint32Array(3), b: [], glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, gain: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1122),
+    stir: new Uint32Array(3), b: [], p: [], two: 0, much: 0, glow: new Int32Array(REACH[0] + REACH[1] + 1), reach: 0, far: 0, gain: 0, bright: new Int32Array(513), half: new Int32Array(257), tone: new Uint32Array(1122),
   };
   for (let i = 0; i < 3; i++) s.stir[i] = deal(s, 65536) * 65536;
   for (let i = 0; i < N; i++) { // they begin spread out over the room
-    const big = i < BIG, c = i & 1, r = i >> 1;
-    const x = big ? (c * 2 + (r & 1)) * 1179648 + deal(s, 65536) * 10 : deal(s, 72) * 65536, y = big ? r * 1782579 + deal(s, 65536) * 10 : deal(s, 136) * 65536;
+    const x = ((i & 1) * 2 + ((i >> 1) & 1)) * 1179648 + deal(s, 65536) * 10, y = (i >> 1) * 1782579 + deal(s, 65536) * 10, wide = i % 4 === 0;
     s.b.push({
       x: x % TX, y: y % TY, vx: 0, vy: 0, a: deal(s, 65536) * 65536, w: 0, // where it is, how fast it goes, 16777216 to an LED in 1024th of a second, and how it is turned, 4294967296 to a turn
-      size: big ? (i % 4 ? 2500 + deal(s, 2000) : 3800 + deal(s, 900)) : 1400 + deal(s, 1000), long: big ? 13000 + deal(s, i % 4 ? 52536 : 26000) : 46000 + deal(s, 26000), // how big it is, 256 to an LED, and how long it is beside the others
+      size: wide ? 3800 + deal(s, 900) : 2500 + deal(s, 2000), long: 13000 + deal(s, wide ? 26000 : 52536), // how big it is, 256 to an LED, and how long it is beside the others
+      tilt: 600 + deal(s, 8000), slide: deal(s, 2) ? 900 + deal(s, 2600) : -900 - deal(s, 2600), // how the two halves of it turn from each other when K4 splits it, 65536 to a turn, and how far they slide, 4096 to their length
       full: 20000 + deal(s, 45536), sink: 0, held: 0, // how far it has filled, whether it is giving way, and how hard it is pressed
-      A: 0, B: 0, R: 0, c: 0, n: 0, much: 0, ex: 0, ey: 0, fx: 0, fy: 0, tq: 0, push: 0,
+      P: 0, Q: 0, T: 0, m: 0, turn: 0, most: 0,
     });
+    for (let j = 0; j < 2; j++) s.p.push({ x: 0, y: 0, a: 0, c: 0, n: 0, A: 0, B: 0, R: 0, ox: 0, oy: 0, ex: 0, ey: 0, fx: 0, fy: 0, tq: 0, push: 0 });
   }
   for (let i = 0; i <= 512; i++) { const v = root(i * 37 * 16384); s.bright[i] = min(1120, (v * root(root(v * 16384) * 16384)) >> 18); }
   for (let i = 0; i <= 256; i++) s.half[i] = min(256, root(i * 256));
@@ -103,7 +104,7 @@ export function setup(params) {
 function shape(s) { // what K1, K2 and K4 make of each body
   const [k1, k2, , k4] = s.k;
   const less = k1 < 16384 ? (16384 - k1) * 2 : 0, past = k1 > 16384 ? div((k1 - 16384) * 2, 3) : 0, firm = past + ((((past * (32768 - past)) >> 15) * 3) >> 2); // the clicks round where it opens do the most
-  const room = 65536 + ((firm * 12500 - less * 34036) >> 15);
+  const room = 65536 + ((firm * 16000 - less * 35000) >> 15);
   const thin = max(0, k2 - 43691), rest = (65536 - k4) >> 2, some = 65536 - ((((rest * rest) >> 14) * rest) >> 12); // the first clicks of K4 do the most
   const reach = REACH[0] + ((less * REACH[1] - firm * REACH[2]) >> 15) - ((some * REACH[3]) >> 16), fade = 16384 - div(51200, reach);
   if (reach !== s.reach) { // how much of the light of a face is left with every sixteenth of an LED, 4096 to all. With K1 down it gets farther
@@ -113,15 +114,34 @@ function shape(s) { // what K1, K2 and K4 make of each body
   }
   s.gain = 256 + (some >> 8) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 300) >> 15); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
-  const even = k2 >> 2, long = ((((even * even) >> 14) * even) >> 14) * 36, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
+  const long = (max(0, k2 - 25000) * 150 + max(0, k2 - 43691) * 120) >> 4, edge = max(3900, 65536 - ((k2 * 3) >> 1)); // how far they are drawn out, and how round their corners are
+  const open = min(4096, k4 * 24), slow = min(4096, k4), apart = ((slow * 40) >> 12) + ((k4 * 300) >> 16); // the first click of K4 cuts every one of them in two from end to end, and from there the halves move apart
+  s.two = k4 > 0 ? 2 : 1, s.much = k4 > 0 ? 3072 + (slow >> 2) : 4096;
   for (let i = 0; i < N; i++) {
-    const b = s.b[i], big = i < BIG, much = big ? 65536 - ((some * 7) >> 4) : clip((k4 - max(0, i - BIG - 2) * 7200) * 10, 0, 65536); // with K4 up the big ones are smaller, and the small ones come one after another
-    b.much = big ? 4096 : much >> 4;
+    const b = s.b[i];
     let r = imul(b.size, (40632 + ((b.full * 24904) >>> 16)) >> 2) >> 14; // filled or not
-    r = imul(r, room >> 4) >> 12, r = imul(r, much >> 4) >> 12;
-    const out = 4096 + ((((long >> 4) * (b.long >> 4)) >> 12) * 5 >> 2), q = root(out * 4096); // how long it is for its width, 4096 to one
-    b.A = (((r * q) >> 5) * 29) >> 12, b.B = div(r * 3712, q), b.R = max(1, (b.B * (edge >> 4)) >> 12);
-    b.c = sine((b.a >>> 16) + 16384), b.n = sine(b.a >>> 16);
+    r = imul(r, room >> 4) >> 12;
+    const out = 4096 + ((((long >> 4) * (b.long >> 4)) >> 12) * 5 >> 2), q = root(out * 4096), A = (((r * q) >> 5) * 29) >> 12, B = div(r * 3712, q); // how long it is for its width, 4096 to one
+    const half = (B * (8192 - open)) >> 13, A2 = A - ((A * (k4 >> 4) * 18) >> 18), B2 = half + ((half * (k4 >> 4) * 14) >> 18), R2 = max(1, (B2 * (edge >> 4)) >> 12);
+    b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * (k4 >> 4)) >> 12, b.P = (((A2 * b.slide) >> 12) * (k4 >> 4)) >> 12; // how the halves are turned, how far along they are and how far across. They never touch each other
+    b.Q = B - half + ((max(0, ((A2 * sine(b.T) + B2 * sine(b.T + 16384)) >> 14) - half) * open) >> 12) + apart;
+    const Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
+    b.m = max(300, ((A2 * B2) >> 12) * s.two), b.turn = max(8, div(b.m * (((Ae * Ae + Be * Be + (Pe * Pe + Qe * Qe) * 3) >> 8) * 2 + 20), 1333)), b.most = div(2000000000, A2 + abs(b.P) + 500); // how heavy it is, how hard to turn, and how fast it turns at most
+    for (let j = 0; j < 2; j++) { const p = s.p[i * 2 + j]; p.A = A2, p.B = B2, p.R = R2; }
+  }
+  place(s);
+}
+function place(s) { // where the halves are
+  for (let i = 0; i < N; i++) {
+    const b = s.b[i], c = sine((b.a >>> 16) + 16384), n = sine(b.a >>> 16);
+    for (let j = 0; j < s.two; j++) {
+      const p = s.p[i * 2 + j], g = j ? -1 : 1;
+      p.ox = g * ((b.P * c - b.Q * n) >> 14), p.oy = g * ((b.P * n + b.Q * c) >> 14);
+      p.x = b.x + p.ox * 256, p.y = b.y + p.oy * 256, p.a = (b.a + g * b.T * 65536) >>> 0;
+      if (p.x < 0) p.x += TX; else if (p.x >= TX) p.x -= TX;
+      if (p.y < 0) p.y += TY; else if (p.y >= TY) p.y -= TY;
+      p.c = sine((p.a >>> 16) + 16384), p.n = sine(p.a >>> 16);
+    }
   }
 }
 
@@ -166,44 +186,46 @@ function touch(s, a, b, dx, dy) { // the corners of one and a few places between
     }
     let f = g < s.apart ? (g - s.apart) * s.hard : (((((s.far - g) * (g - s.apart)) >> 8) * s.pull) >> 8); // a little farther away they draw each other in
     const o = (sine((b.a - a.a) >>> 15) * (s.far - max(0, g))) >> 11; // and two faces turn until they stand side by side
-    a.tq += (o * b.much) >> 12, b.tq -= (o * a.much) >> 12;
+    a.tq += (o * s.w) >> 12, b.tq -= (o * s.w) >> 12;
     f = max(-80000, count === 1 ? f * 3 : f);
-    const fx = -(f * met.x) >> 14, fy = -(f * met.y) >> 14, fa = b.much, fb = a.much;
+    const fx = -(f * met.x) >> 14, fy = -(f * met.y) >> 14, fa = s.w, fb = s.w;
     a.fx += (fx * fa) >> 12, a.fy += (fy * fa) >> 12, b.fx -= (fx * fb) >> 12, b.fy -= (fy * fb) >> 12;
     a.tq += ((((ax >> 4) * fy - (ay >> 4) * fx) >> 10) * fa) >> 6, b.tq -= (((((ax - dx) >> 4) * fy - ((ay - dy) >> 4) * fx) >> 10) * fb) >> 6;
-    if (f < 0) a.push -= f, b.push -= f;
+    if (f < 0) a.push -= (f * s.w) >> 12, b.push -= (f * s.w) >> 12;
   }
 }
 function step(s, t) {
-  for (const b of s.b) b.fx = b.fy = b.tq = b.push = 0, b.ex = (b.A * abs(b.c) + b.B * abs(b.n)) >> 14, b.ey = (b.A * abs(b.n) + b.B * abs(b.c)) >> 14; // how far it goes to the side and up
+  s.w = (s.much * s.much) >> 12;
+  for (const b of s.p) b.fx = b.fy = b.tq = b.push = 0, b.ex = (b.A * abs(b.c) + b.B * abs(b.n)) >> 14, b.ey = (b.A * abs(b.n) + b.B * abs(b.c)) >> 14; // how far it goes to the side and up
   s.near = 1 << 20;
-  for (let i = 1; i < N; i++) for (let j = 0; j < i; j++) {
-    const a = s.b[i], b = s.b[j], dx = wrap(b.x - a.x, TX) >> 8, dy = wrap(b.y - a.y, TY) >> 8;
+  for (let i = 2; i < N * 2; i += 3 - s.two) for (let j = 0; j < (i & -2); j += 3 - s.two) {
+    const a = s.p[i], b = s.p[j], dx = wrap(b.x - a.x, TX) >> 8, dy = wrap(b.y - a.y, TY) >> 8;
     if (abs(dx) > a.ex + b.ex + s.far || abs(dy) > a.ey + b.ey + s.far) continue;
     touch(s, a, b, dx, dy), touch(s, b, a, -dx, -dy);
   }
   for (const o of s.waves) if (o.age < LAST) o.age += t;
   s.stir[0] += 18000 * t, s.stir[1] += 23000 * t, s.stir[2] += 27000 * t;
   for (let i = 0; i < N; i++) {
-    const b = s.b[i], m = max(300, (b.A * b.B) >> 12), A = b.A >> 4, B = b.B >> 4, turn = max(8, div(m * (((A * A + B * B) >> 8) * 2 + 20), 1333)); // how heavy it is, and how hard to turn
-    b.vx += div(clip(b.fx, -900000, 900000) * t * 68, m) + ((sine(floor(b.y / 136) + (s.stir[0] >>> 16)) * 1100) >> 14) * t;
-    b.vy += div(clip(b.fy, -900000, 900000) * t * 68, m) + ((sine(floor(b.x / 72) + (s.stir[1] >>> 16)) * 1100) >> 14) * t;
-    b.w += (div(clip(b.tq, -700000, 700000) * t, turn) * 652) >> 6;
+    const b = s.b[i], m = b.m, turn = b.turn;
+    let fx = 0, fy = 0, tq = 0, push = 0;
+    for (let j = 0; j < s.two; j++) { const p = s.p[i * 2 + j], x = clip(p.fx, -900000, 900000), y = clip(p.fy, -900000, 900000); fx += x, fy += y, push += p.push, tq += clip(p.tq, -700000, 700000) + (((p.ox >> 4) * y - (p.oy >> 4) * x) >> 4); }
+    b.vx += div(clip(fx, -900000, 900000) * t * 68, m) + ((sine(floor(b.y / 136) + (s.stir[0] >>> 16)) * 750) >> 14) * t;
+    b.vy += div(clip(fy, -900000, 900000) * t * 68, m) + ((sine(floor(b.x / 72) + (s.stir[1] >>> 16)) * 750) >> 14) * t;
+    b.w += (div(clip(tq, -700000, 700000) * t, turn) * 652) >> 6;
     for (const o of s.waves) if (o.age < LAST) { // what a tap passes is shoved away from it
       const x = (wrap(b.x - o.x * 256, TX) >> 8), y = (wrap(b.y - o.y * 256, TY) >> 8), off = max(256, root(x * x + y * y)), past = o.age * RUN;
       if (off <= past && off > past - t * RUN) b.vx += div(x * 256, off) * ((SHOVE >> 8) * o.loud >> 8), b.vy += div(y * 256, off) * ((SHOVE >> 8) * o.loud >> 8);
     }
-    const most = div(2000000000, b.A + 500);
+    const most = b.most;
     b.vx = clip(b.vx - (((b.vx >> 8) * t * 64) >> 5), -FAST, FAST), b.vy = clip(b.vy - (((b.vy >> 8) * t * 64) >> 5), -FAST, FAST), b.w = clip(b.w - (((b.w >> 8) * t * 64) >> 5), -most, most);
     b.x += (b.vx * t) >> 8, b.y += (b.vy * t) >> 8, b.a = (b.a + b.w * t) >>> 0;
     if (b.x < 0) b.x += TX; else if (b.x >= TX) b.x -= TX;
     if (b.y < 0) b.y += TY; else if (b.y >= TY) b.y -= TY;
-    b.c = sine((b.a >>> 16) + 16384), b.n = sine(b.a >>> 16);
-    if (i >= BIG) { b.full = 65536; continue; }
-    b.held += ((b.push - b.held) * t) >> 8; // it fills until it is pressed too hard, gives way, and fills again
+    b.held += ((push - b.held) * t) >> 8; // it fills until it is pressed too hard, gives way, and fills again
     if (b.sink) { b.full -= 96 * t; if (b.full < 3000) b.full = 3000, b.sink = 0; }
     else if (b.full += 5 * t, b.held > s.hold || b.full > 75000) b.sink = 1;
   }
+  place(s);
 }
 
 export function update(dt, input, params) {
@@ -229,15 +251,15 @@ export function update(dt, input, params) {
 
 export function draw(display, params) {
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
-  const out = min(256, (65536 - k3) >> 7), inn = min(250, root(k3 * 4)), lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
+  const out = min(256, ((65536 - k3) * 5) >> 10), inn = min(250, (root(k3 * 4) + (k3 >> 5)) >> 1), lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
   for (const o of s.waves) o.now = div(o.loud * min(UP, o.age) * 3, UP); // a tap comes up in a few frames and burns three times brighter where it passes
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
-  for (const b of s.b) {
-    if (b.B < 40) continue;
+  for (let k = 0; k < N * 2; k += 3 - s.two) {
+    const b = s.p[k];
     const ca = abs(b.c), na = abs(b.n), ex = ((b.A * ca + b.B * na) >> 14) + 128, ey = ((b.A * na + b.B * ca) >> 14) + 128; // how far it goes to the side and up
     const far = s.reach * 16;
     for (let y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (let x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8) // it can come in on one side while it leaves on the other
-      if (x + ex + far > 0 && y + ey + far > 0) list.push({ b, x, y, ex, ey, soft: min(256, div(b.B, 3)) });
+      if (x + ex + far > 0 && y + ey + far > 0) list.push({ b, x, y, ex, ey, soft: (min(256, (b.B * 3) >> 2) * s.much) >> 12 });
   }
   const G = (W >> 2) + 1, mid = new Int32Array(G), low = new Int32Array(G), S = new Int32Array(G), X = new Int32Array(G), Y = new Int32Array(G), L = new Int32Array(G), E = new Int32Array(G), cover = new Int32Array(W), line = new Int32Array(W);
   const row = (y, la, lb) => { // the light along every fourth LED of a row. A face alone gives none, only two that look at each other do
