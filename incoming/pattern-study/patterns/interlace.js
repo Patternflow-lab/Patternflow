@@ -3,20 +3,17 @@
 // Family:  interlace
 // Idea:    A television used to draw the even lines of a picture first and the
 //          odd ones after, a sixtieth of a second later. Here the odd lines
-//          are most of a second late. Both carry the same picture, a few
-//          large bent edges that swing across each other, and there are only
-//          three inks: violet on the one set of lines, vermilion on the
-//          other, cream where the shape is. Where the two pictures agree the
-//          lines close to one ground. Where an edge has moved on and its late
-//          copy has not, one set of lines is bare and the eye mixes what is
-//          left with the cream, lilac on the side it goes to and apricot on
-//          the side it comes from. So the colours are only there while
-//          something moves, broad where it goes fast, and where an edge
-//          stands still and turns back they shut to nothing. Near the bottom
-//          the lines are thicker, and there one can see how it is done.
-//          (Interlaced scan, and what Hans Munker saw in striped colours,
-//          1970. The edges hang on seven pendulums that are tied to each
-//          other. From memory)
+//          are half a second late. Both carry the same bands, which run
+//          towards the eye from a point outside the panel, black and lit by
+//          turns. The bands are long strips laid out side by side and wound
+//          from the far end, half a turn at a time. Each half turn runs down
+//          them as a twist, and where it has been, black lies where the light
+//          was. The even lines have seen it already and the odd ones have
+//          not, so between the two there is violet on the one and vermilion on
+//          the other. Where nothing has moved for half a second they agree,
+//          and there is only ivory and black.
+//          (Interlaced scan. The strips are a chain of pendulums, the
+//          sine-Gordon equation, and the twists are its kinks. From memory)
 // Author:  patternflow-lab
 // Date:    2027-01-02
 // SPDX-License-Identifier: CC-BY-SA-4.0
@@ -24,34 +21,33 @@
 // Round:   836
 // ===============================
 // @matrix 64x128
-// @knobs Late=-1..1, Line=1..5, Cross=-1..1, Edges=-1..1
+// @knobs Late=-1..1, Line=1..5, From=-1..1, Bands=-1..1
 // Buttons: K3 tap throws the two pictures apart.
 
-const W = 64, H = 128, N = 7, TICK = 16, KEPT = 192; // how many edges there are, how many milliseconds a pendulum is carried on at once, and how many of those are kept
+const W = 64, H = 128, N = 136, TICK = 8, KEPT = 64, D = 360; // how many pendulums there are in a strip from the near end to the far one, how many milliseconds they are carried on at once, how many pictures of them are kept, every fourth, and how many half LEDs it is from the point they come from to the farthest corner
 const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const mul = (a, b, n) => floor((a * b) / 2 ** n); // what a 64 bit product holds, shifted down
 const LOW = [-1, 1, -1, -1], HIGH = [1, 5, 1, 1];
-const INK = [[92, 0, 255], [255, 74, 0], [255, 234, 202]]; // the lines of now, the lines of a while ago, and the shape on both
-const LATE = [600, 300]; // how many milliseconds the one picture is behind the other: 900 in the middle of K1, and 2400 at its top
-const PULL = [1100, 960, 1240, 1030, 1170, 900, 1130], TIE = 1250; // how hard a pendulum is pulled back, each a little different, and how hard by its neighbours, 2^24 to a full turn in a tick, twice
-const WALL = [5400000, 26000], KEEP = [330000, 40]; // where a pendulum is held back before it goes over, 2^24 to a full turn, and how hard. And how much all of them swing together, and how soon they are back to that
-const MID = [-1500, 3200, 6200, -6600, 1200, -4200, 8200], SWAY = [11500, 12800, 9800, 10600, 12600, 11800, 9000]; // where an edge hangs and how far it swings from there, 16384 from the middle to the rim
-const SIDE = 1200, LEAN = [-900, 11800, -9600, 5200, -14600, 15400, -5600], TIP = [2900, -2600, 2400, 3100, -2800, 2500, -3000]; // how far all edges lean, and how much more each does at the top of K3, and how far another pendulum tips it, 65536 to a full turn
-const BEND = [520, -1000, -1250, 1100, 900, -1150, 1250]; // how much an edge is bent, 65536 to a circle one LED wide
-const PACE = [37000, 53000, 61000, 43000, 71000, 47000, 59000], ROLL = 2600; // how fast an edge rolls to and fro, 2^32 to a round in a millisecond, and how far, 65536 to a full turn
-const MANY = 845; // how many edges K4 lets in, 256 to one, from its middle to its top
-const KICK = 2560, PUSH = 190, SOON = [42, 62], REST = 1500; // how far a tap throws each picture, 256 to an LED, for how many milliseconds, how soon it is there and how soon it is back, and how long until it has all its strength again
+const INK = [[74, 8, 255], [255, 58, 0], [255, 170, 110], [255, 236, 208]]; // the lines of now, the lines of a while ago, and what both of them show, far off and near
+const LATE = [350, 105]; // how many milliseconds the one picture is behind the other: 455 in the middle of K1, and 1120 at its top
+const TIE = 3775, PULL = 10937, DRAG = [26, 786]; // how hard a pendulum is held by its two neighbours, 65536 to one, how hard it is pulled back to the nearest half turn, 2^24 to a half turn, and what slows it, everywhere and at the near end, where the twists have to run out
+const WIND = 3277, GAP = [800, 1700], BACK = 16384; // how fast the far end is wound on, how many milliseconds lie between two half turns, at the least and how many more, and how often it is wound back instead, 65536 to always
+const TURN = [-4400, 9900, 52400], R = [22000, 6600], SWAY = [512, 520]; // where the bands come from: how far round from straight above, in the middle of K3, and how much more at its ends, 65536 to a full turn, and how much of that they lean. How far from the middle of the panel, 256 to an LED, and how much nearer from the side. And how far that point swings, and how far they lean with it
+const DEEP = 1800, RATE = 105700, FINE = 81920; // how many pendulums there are to an LED where the strips are one LED away from that point. How many bands there are to as many LEDs as it is away from it, 65536 to one, and how many times two as many at the top of K4, 65536 to once
+const PACE = [193, 211910, 157220, 129877]; // how fast the bands slide, 2^32 to a band in a millisecond, a thousandth of it, and how fast the point swings, 2^32 to a round
+const SLANT = 110; // how much later a twist gets to the one side of the strips than to the other, 256 to as many LEDs along them as across
+const KICK = 14000, PUSH = 190, SOON = [42, 62], REST = 1500; // how far a tap throws each picture, 65536 to a band, for how many milliseconds, how soon it is there and how soon it is back, and how long until it has all its strength again
 
 export function setup(params) {
   const s = params.st = {
-    at: new Int32Array(4), on: 0, part: 0, tick: 0, head: 0, seed: floor(Math.random() * 4294967296) >>> 0,
-    p: new Int32Array(N), v: new Int32Array(N), ph: new Uint32Array(N), past: new Int16Array(KEPT * N),
-    way: new Int32Array(N).fill(1), kick: 0, lead: 0, aim: 0, hold: 0, rest: REST,
-    edge: new Int32Array(2 * N * 4), used: [0, 0], row: [new Int32Array(W), new Int32Array(W)],
+    at: new Int32Array(4), on: 0, part: 0, rem: 0, tick: 0, head: 0, seed: floor(Math.random() * 4294967296) >>> 0,
+    p: new Int32Array(N), v: new Int32Array(N), past: new Int16Array(KEPT * N), wind: 0, goal: 0, wait: 300, ph: new Uint32Array(4),
+    kick: 0, lead: 0, aim: 0, hold: 0, rest: REST,
+    hung: [new Int16Array(N), new Int16Array(N)], lies: [new Int16Array(D), new Int16Array(D)], rate: new Int32Array(D), ink: new Uint8Array(D * 9),
   };
-  for (let i = 0; i < N; i++) s.p[i] = (deal(s, 65536) - 32768) * 130, s.v[i] = (deal(s, 65536) - 32768) * 2, s.ph[i] = deal(s, 65536) * 65536;
+  for (let i = 0; i < 4; i++) s.ph[i] = deal(s, 65536) * 65536;
   for (let n = 0; n < 1200; n++) swing(s);
 }
 
@@ -66,22 +62,28 @@ function sine(p) { // 65536 to a full turn, 16384 to one
   return p & 32768 ? -v : v;
 }
 
-function swing(s) { // one tick of the pendulums
+function swing(s) { // one tick of the pendulums, 2^24 to a half turn. They go round and round, and so do the numbers
   const { p, v } = s;
-  let all = 0;
-  for (let i = 0; i < N; i++) { const f = v[i] >> 8; all += ((f * f) >> 1) + ((PULL[i] * (16384 - sine((p[i] >> 8) + 16384))) >> 9); }
-  const more = clip((KEEP[0] - all) >> 8, -2000, 2000) * KEEP[1]; // what they lose to each other none of them loses for good
-  for (let i = 0; i < N; i++) {
-    const tie = mul(p[(i + N - 1) % N] + p[(i + 1) % N] - 2 * p[i], TIE, 24), wall = mul(max(abs(p[i]) - WALL[0], 0), WALL[1], 24);
-    v[i] += tie - ((PULL[i] * sine(p[i] >> 8)) >> 14) + (p[i] < 0 ? wall : -wall) + mul(v[i], more, 24);
+  s.wait -= TICK;
+  if (s.wait <= 0) s.goal = (s.goal + (deal(s, 65536) < BACK ? -16777216 : 16777216)) | 0, s.wait += GAP[0] + deal(s, GAP[1]);
+  s.wind = (s.wind + mul((s.goal - s.wind) | 0, WIND, 16)) | 0, p[N - 1] = s.wind;
+  for (let i = 0; i < N - 1; i++) {
+    const tie = ((p[i ? i - 1 : 0] - p[i]) | 0) + ((p[i + 1] - p[i]) | 0);
+    v[i] += mul(tie, TIE, 16) - ((PULL * sine(p[i] >> 8)) >> 14) - mul(v[i], DRAG[0] + max(5 - i, 0) * DRAG[1], 16);
   }
+  for (let i = 0; i < N - 1; i++) p[i] = (p[i] + v[i]) | 0;
+  s.tick = (s.tick + 1) & 3;
+  if (s.tick) return;
   s.head = (s.head + 1) % KEPT;
-  for (let i = 0; i < N; i++) p[i] = clip(p[i] + v[i], -8380000, 8380000), s.past[s.head * N + i] = p[i] >> 8;
+  for (let i = 0; i < N; i++) s.past[s.head * N + i] = p[i] >> 9;
 }
-function late(s) { const u = s.at[0] + 65536; return mul(u, LATE[0] + mul(u, LATE[1], 16), 16); } // how many milliseconds the one picture is behind the other
-function then(s, i, ago) { // where a pendulum hung that many milliseconds ago
-  const a = ago + TICK - s.tick, n = div(a, TICK), at = s.head - n + KEPT, x = s.past[(at % KEPT) * N + i];
-  return x + div((s.past[((at - 1) % KEPT) * N + i] - x) * (a - n * TICK), TICK);
+function then(s, k, ago) { // how they hung that many milliseconds ago, 32768 to a half turn
+  const a = ago + TICK - s.rem - s.tick * TICK, n = a >> 5, out = s.hung[k], young = ((s.head - n + KEPT) % KEPT) * N, old = ((s.head - n - 1 + KEPT) % KEPT) * N;
+  const f = a < 0 ? div((a + s.tick * TICK) * 32, s.tick * TICK) : a & 31; // since the last one was kept they have moved on
+  for (let i = 0; i < N; i++) {
+    const x = a < 0 ? s.p[i] >> 9 : s.past[young + i];
+    out[i] = x + (((((s.past[old + i] - x) << 16) >> 16) * f) >> 5);
+  }
 }
 
 export function update(dt, input, params) {
@@ -94,60 +96,57 @@ export function update(dt, input, params) {
     at[i] = !s.on || abs(d) < 128 ? to : at[i] + div(d * ms, ms + 40);
   }
   s.on = 1;
-  for (let i = 0; i < N; i++) s.ph[i] += PACE[i] * ms;
-  for (s.tick += ms; s.tick >= TICK; s.tick -= TICK) swing(s);
+  for (let i = 0; i < 4; i++) s.ph[i] += PACE[i] * (i ? 1 : 1000) * ms;
+  for (s.rem += ms; s.rem >= TICK; s.rem -= TICK) swing(s);
   s.rest = min(s.rest + ms, REST);
-  if (input && input.btnPressed && input.btnPressed[2]) {
-    if (s.kick < 64) for (let i = 0; i < N; i++) s.way[i] = then(s, i, 0) < then(s, i, late(s)) ? -1 : 1; // on the way they are going
-    s.aim = s.kick + div((KICK - s.kick) * s.rest, REST), s.hold = PUSH, s.rest = 0;
-  }
+  if (input && input.btnPressed && input.btnPressed[2]) s.aim = s.kick + div((KICK - s.kick) * s.rest, REST), s.hold = PUSH, s.rest = 0;
   const to = s.hold > 0 ? s.aim : 0, soon = ms + SOON[s.hold > 0 ? 0 : 1], lead = to - s.lead;
-  s.lead = abs(lead) < 8 ? to : s.lead + div(lead * ms, soon);
+  s.lead = abs(lead) < 24 ? to : s.lead + div(lead * ms, soon);
   const d = s.lead - s.kick;
-  s.kick = abs(d) < 8 ? s.lead : s.kick + div(d * ms, soon), s.hold = max(s.hold - ms, 0);
+  s.kick = abs(d) < 24 ? s.lead : s.kick + div(d * ms, soon), s.hold = max(s.hold - ms, 0);
 }
 
-function lay(s, k, ago) { // where the edges of one of the two pictures lie: which way they face, how far off the middle and how bent
-  const cross = (s.at[2] + 65536) >> 3, count = mul(s.at[3] + 65536, MANY, 16);
-  let n = 0;
-  for (let i = 0; i < N; i++) {
-    const on = i ? clip(((count - i * 256 + 256) * 5) >> 3, 0, 256) : 256; // one that is not let in yet waits outside
-    if (!on) continue;
-    const tip = (((TIP[i] * then(s, (i + 3) % N, ago)) >> 15) * (5000 + ((cross * 11384) >> 14))) >> 14;
-    const a = SIDE + ((LEAN[i] * cross) >> 14) + tip + ((ROLL * sine((s.ph[i] >>> 16) - ((PACE[i] * ago) >> 16))) >> 14);
-    const nx = sine(a + 16384), ny = sine(a), b = BEND[i], ax = abs(nx), ay = abs(ny), side = (ay + ax * 2) >> 1;
-    const off = ((7000 + ((ay * 8200) >> 14)) * (MID[i] + ((SWAY[i] * then(s, i, ago) * 3) >> 16))) >> 14;
-    const far = ((ax + ay * 2) >> 1) + (b < 0 ? mul((side * side) >> 8, -b, 17) : 0) + 400;
-    const o = (k * N + n++) * 4;
-    s.edge[o] = nx, s.edge[o + 1] = ny, s.edge[o + 2] = ((off * on - far * (256 - on)) >> 8) + (k ? -s.way[i] : s.way[i]) * s.kick, s.edge[o + 3] = b;
+function lay(s, k) { // the bands of one of the two pictures, by how far it is from the point they come from
+  const hung = s.hung[k], out = s.lies[k];
+  for (let i = 16; i < D; i++) {
+    const q = clip(div(DEEP * 512, i) - 1792, 256, (N - 3) * 256), n = q >> 8, f = q & 255, b = hung[n];
+    const a = ((hung[n - 1] - b) << 16) >> 16, c = ((hung[n + 1] - b) << 16) >> 16, d = ((hung[n + 2] - b) << 16) >> 16;
+    out[i] = b + ((f * (c - a + ((f * (2 * a + 4 * c - d + ((f * (d - a - 3 * c)) >> 8))) >> 8))) >> 9);
   }
-  s.used[k] = n;
 }
-function cover(s, k, y) { // how much of each LED in this row lies in the shape, 256 to all of it. Where two edges overlap it turns over
-  const row = s.row[k], X = -8064, Y = y * 256 - 16256;
-  row.fill(0);
-  for (let n = 0; n < s.used[k]; n++) {
-    const o = (k * N + n) * 4, nx = s.edge[o], ny = s.edge[o + 1], b = s.edge[o + 3], t = (nx * Y - ny * X) >> 14;
-    const e = mul((ny * ny) >> 14, b, 14); // the distance to the edge, 65536 to an LED, and how it grows from one LED to the next, and how that does
-    let q = (((nx * X + ny * Y) >> 14) - s.edge[o + 2]) * 256 + mul(t * t, b, 17), d = nx * 4 - mul(ny, mul(t, b, 8), 14) + (e >> 1);
-    for (let x = 0; x < W; x++, q += d, d += e) {
-      const c = clip(128 - (q >> 8), 0, 256);
-      if (c) row[x] += c - ((row[x] * c) >> 7);
-    }
-  }
-  return row;
+function part(u, fine) { // how much of an LED is lit there, 256 to all of it, and how many bands there are to an LED, 65536 to one
+  const r = u & 65535, side = r < 32768 ? 1 : -1, h = r & 32767, in_ = min(h, 32768 - h) * side;
+  const v = in_ >= fine ? 256 : in_ <= -fine ? 0 : clip(128 + div(in_ * 256, fine), 0, 256);
+  return fine > 22938 ? v + (((128 - v) * min((fine - 22938) >> 7, 256)) >> 8) : v;
 }
 export function draw(display, params) {
-  const s = params.st, wide = ((s.at[1] - 65536) * 7) >> 5;
-  lay(s, 0, 0), lay(s, 1, late(s));
+  const s = params.st, { rate, ink, lies } = s, [now, old] = lies;
+  const k1 = s.at[0] + 65536, k3 = s.at[2], k4 = mul(s.at[3], FINE, 16), ago = mul(k1, LATE[0] + mul(k1, LATE[1] * 2, 17), 16);
+  then(s, 0, 0), then(s, 1, ago), lay(s, 0), lay(s, 1);
+  const turn = TURN[0] + mul(k3, TURN[1], 16), far = R[0] - ((R[1] * abs(sine(turn))) >> 14), lean = mul(turn, TURN[2], 16) + ((SWAY[1] * sine(s.ph[3] >>> 16)) >> 14);
+  const vx = 8064 + ((far * sine(turn)) >> 14) + ((SWAY[0] * sine(s.ph[1] >>> 16)) >> 14), vy = 16256 - ((far * sine(turn + 16384)) >> 14) + ((SWAY[0] * sine(s.ph[2] >>> 16)) >> 14);
+  const c = sine(lean + 16384), n = sine(lean), f = k4 & 65535, two = 65536 + mul(f, 43024 + mul(f, 22512, 16), 16), many = mul(RATE, k4 < 0 ? two >> -(k4 >> 16) : two << (k4 >> 16), 16);
+  for (let i = 16; i < D; i++) { // how many bands there are to an LED, 2^24 to one, and how bright it is there
+    rate[i] = div(many * 512, i);
+    const x = min(div((i - 16) * 256, 140), 256), dim = (x * (768 - x)) >> 9, near = clip(div((i - 40) * 256, 180), 0, 256);
+    for (let j = 0; j < 3; j++) ink[i * 9 + j] = (INK[0][j] * dim) >> 8, ink[i * 9 + 3 + j] = (INK[1][j] * dim) >> 8, ink[i * 9 + 6 + j] = ((INK[2][j] * 256 + (INK[3][j] - INK[2][j]) * near) * dim) >> 16;
+  }
+  const wide = ((s.at[1] - 65536) * 7) >> 5, slide = s.ph[0] >>> 16, slid = (s.ph[0] - PACE[0] * 1000 * ago) >>> 16;
   for (let y = 0; y < H; y++) {
     let w = (y & 1) * 256; // which picture the line belongs to, 256 to the one of now. They are twice as thick from a seam on that comes up from below, and again from the next
     for (let j = 1; j < 5; j++) w += ((((y >> j) & 1) * 256 - w) * clip(y * 256 - 24320 - j * 8192 + wide, 0, 256)) >> 8;
-    const a = w > 0 ? cover(s, 0, y) : s.row[0], b = w < 256 ? cover(s, 1, y) : s.row[1];
+    const Y = y * 256 - vy;
     for (let x = 0; x < W; x++) {
-      const c = [0, 0, 0];
-      for (let i = 0; i < 3; i++) c[i] = ((INK[0][i] * 256 + (INK[2][i] - INK[0][i]) * a[x]) * w + (INK[1][i] * 256 + (INK[2][i] - INK[1][i]) * b[x]) * (256 - w)) >> 16;
-      display.setPixel(x, y, c[0], c[1], c[2]);
+      const X = x * 256 - vx, d = (Y * c - X * n) >> 14, l = (X * c + Y * n) >> 14, i = d >> 7;
+      if (i < 16) continue; // too far off to see
+      const g = d & 127, r0 = rate[i], r1 = rate[i + 1] - r0, u = mul(l, r0 + ((r1 * g) >> 7), 16), across = r0 >> 8, along = mul(l, r1 * 2, 16);
+      const e = clip(d + ((l * SLANT) >> 8), 2048, (D - 2) * 128), j = e >> 7, h = e & 127; // a twist runs down them askew, and gets to the one side first
+      const a0 = now[j], a1 = ((now[j + 1] - a0) << 16) >> 16, b0 = old[j], b1 = ((old[j + 1] - b0) << 16) >> 16;
+      const a = part(u + a0 + ((a1 * h) >> 7) + slide + s.kick, steep(abs(across + ((a1 * SLANT) >> 7)), abs(along + a1 * 2)));
+      const b = part(u + b0 + ((b1 * h) >> 7) + slid - s.kick, steep(abs(across + ((b1 * SLANT) >> 7)), abs(along + b1 * 2)));
+      const both = a * b, one = (a * (256 - b) * w) >> 8, two_ = (b * (256 - a) * (256 - w)) >> 8, o = i * 9;
+      display.setPixel(x, y, (ink[o] * one + ink[o + 3] * two_ + ink[o + 6] * both) >> 16, (ink[o + 1] * one + ink[o + 4] * two_ + ink[o + 7] * both) >> 16, (ink[o + 2] * one + ink[o + 5] * two_ + ink[o + 8] * both) >> 16);
     }
   }
 }
+function steep(a, b) { const m = max(a, b); return max(m, ((m * 7) >> 3) + (min(a, b) >> 1)) + 1; } // how long the way a, b is, to one in thirty
