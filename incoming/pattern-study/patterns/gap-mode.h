@@ -20,7 +20,7 @@
 // are lit too, and for each of them that is two products and no root. What
 // moves them is two steps to a frame, and two slabs touch at three or five
 // places along the sides that look at each other. No floats in the drawing.
-// 26.1 KB of statics, no PFMem.
+// 26.2 KB of statics, no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -165,11 +165,11 @@ static void shape(bool seen = false) {  // what K1, K2 and K4 make of each body
     for (int32_t i = 0; i < reach; i++) last = (last * fade) >> 14;
     for (int32_t i = 0, e = 65535; i <= reach; i++) glow_[i] = (int16_t)((e - last) >> 4), e = (e * fade) >> 14;
   }
-  gain_ = 256 + ((some * 150) >> 16) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 300) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15);  // and the less far it gets the brighter it is
+  gain_ = 256 + ((some * 150) >> 16) + ((k_[2] * 190) >> 16) + ((most(0, k4 - 20000) * 420) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15);  // and the less far it gets the brighter it is
   hold_ = HOLD + firm * 24 + less * 4, hard_ = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 50) >> 16) - (thin >> 11), pull_ = 9 - ((most(most(less * 2, thin * 3), some) * 9) >> 16), apart_ = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), far_ = most(apart_ + 400, FAR_ - ((some * 1500) >> 16) - (thin >> 5));  // from how close they push each other off, and from how far they feel each other
   const int32_t late = most(0, k2 - 10923) >> 2, len = (k2 * 60 + late * 80 + ((late * late) >> 11) * 71 + most(0, k2 - 43691) * 90) >> 4, edge = most(3900, 65536 - k2 * 3);  // how far they are drawn out, and how round their corners are
   const int32_t slim = 4096 + (k2 < 18000 ? k2 * 2000 / 18000 : k2 < 43691 ? (43691 - k2) * 2000 / 25691 : (43691 - k2) * 1900 / 21845);  // and they are thick for that on the way up, and thin at the top
-  const int32_t tilted = (k4 * 5 + most(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 40 - most(0, k4 - 32768) * 20) >> 8, lean = least(k4, 32768) >> 5, open = least(4096, k4 * 24), cut = (least(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + most(0, k4 - 24000) * 400) >> 16);  // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they get shorter and thinner, move apart and turn. They give up room from the first clicks, or they would still be shoving each other about after the hand has stopped
+  const int32_t tilted = (k4 * 5 + most(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 40 - most(0, k4 - 32768) * 20) >> 8, lean = least(k4, 32768) >> 5, thinnest = k4 > 0 ? least(128, 64 + (k4 >> 7)) : 128, open = least(4096, k4 * 24), cut = (least(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + most(0, k4 - 24000) * 400) >> 16);  // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they get shorter and thinner, move apart and turn. They give up room from the first clicks, or they would still be shoving each other about after the hand has stopped
   slit_ = least(256, (k4 * 40) >> 10), dim_ = 256 - ((slit_ * most(0, 80 - (k4 >> 10))) >> 8);  // the faces in the cut light up as it opens, and while they do all of them give a little less
   two_ = k4 > 0 ? 2 : 1, much_ = k4 > 0 ? 3072 + (least(4096, k4 >> 2) >> 2) : 4096;
   for (int32_t i = 0; i < N; i++) {
@@ -177,7 +177,7 @@ static void shape(bool seen = false) {  // what K1, K2 and K4 make of each body
     int32_t r = (b.size * ((40632 + ((b.full * 24904) >> 16)) >> 2)) >> 14;  // filled or not
     r = (r * (room >> 4)) >> 12;
     const int32_t out = 4096 + ((((len >> 4) * (b.long_ >> 4)) >> 12) * 5 >> 2), q = root((uint32_t)out * 4096u), A = (((r * q) >> 5) * 29) >> 12, B = ((r * 3712 / q) * slim) >> 12;  // how long it is for its width, 4096 to one
-    const int32_t half = (B * (8192 - open - lean)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = half + ((half * (k4 >> 4) * 14) >> 18) - cut, R2 = most(1, (B2 * (edge >> 4)) >> 12);
+    const int32_t half = (B * (8192 - open - lean)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = most(thinnest, half + ((half * (k4 >> 4) * 14) >> 18) - cut), R2 = most(1, (B2 * (edge >> 4)) >> 12);
     b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * tilted) >> 12, b.P = (((A2 * b.slide) >> 12) * ((k4 >> 6) + (((k4 >> 6) * (k4 >> 6) * 3) >> 10))) >> 12;  // how the halves are turned, how far along they are and how far across. They never touch each other
     b.Q = B - half + ((most(0, ((A2 * sine((uint32_t)b.T) + B2 * sine((uint32_t)b.T + 16384u)) >> 14) - half) * open) >> 12) + apart;
     const int32_t Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
@@ -371,7 +371,7 @@ void update(float dt, const InputFrame& input) {
 static inline int32_t span(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 16); }
 static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  // the light along every fourth LED of a row. A face alone gives none, only two that look at each other do
   for (int32_t i = 0; i < G; i++) E_[i] = D_[i] = S_[i] = X_[i] = Y_[i] = L_[i] = 0, one_[i] = pair_[i] = 65536;
-  const int32_t far = reach_ * 16;
+  const int32_t far = reach_ * 16, blunt = least(248, (k_[3] * 600) >> 16);  // the ends of what K4 has split hardly give light, or the colour jumps where one slides past
   for (int32_t n = 0; n < count_; n++) {
     const Seen& s = list_[n];
     const int32_t py = y * 256 - s.y;
@@ -385,7 +385,9 @@ static void row(int32_t y, int32_t* la, int32_t* lb, int32_t lx, int32_t ly) {  
       const int32_t d = look(b, u >> 14, v >> 14, far, R, s.side, whole, in_, face), h = (v >> 14) * s.side + s.mid < 0 ? d + whole * 4 : d;
       if (d >= far) continue;
       if (h < one_[i]) pair_[i] = one_[i], one_[i] = h; else if (h < pair_[i]) pair_[i] = h;  // how far off the nearest two faces are, which together is how wide the gap is
-      const int32_t g = (glow_[most(0, d) >> 4] * (s.side ? (s.soft * (slit_ + (((256 - slit_) * clip((v >> 14) * s.side + s.mid + 128, 0, 256)) >> 8))) >> 8 : s.soft)) >> 8, c = (face.x * lx + face.y * ly) >> 14;
+      int32_t lit = s.soft;
+      if (s.side) { const int32_t end = (face.x * b.c + face.y * b.n) >> 20; lit = (((lit * (slit_ + (((256 - slit_) * clip((v >> 14) * s.side + s.mid + 128, 0, 256)) >> 8))) >> 8) * (256 - ((end * end * blunt) >> 16))) >> 8; }
+      const int32_t g = (glow_[most(0, d) >> 4] * lit) >> 8, c = (face.x * lx + face.y * ly) >> 14;
       if (face.e) E_[i] += ((g * g) >> 8) * (face.e >> 6), D_[i] += (g * face.e) >> 14;
       S_[i] += g, X_[i] += (g * face.x) >> 14, Y_[i] += (g * face.y) >> 14, L_[i] += (g * ((c * c) >> 14)) >> 14;
     }
@@ -419,7 +421,9 @@ static inline __attribute__((always_inline)) void put(int32_t x, int32_t y, int3
 
 void draw() {
   PFCanvas::setFrame(FRAME_W, FRAME_H);
-  const int32_t k3 = k_[2], out = (65536 - k3) >> 8, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = (((65536 - k3) * 7) >> 3) - (((k3 >> 4) * ((65536 - k3) >> 4)) >> 9), keep = span(inn, 65536 - ((k3 * 96) >> 8));  // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+  const int32_t k3 = k_[2], open = most(0, 65536 - ((k3 * 25) >> 4)) >> 8, out = (open * (open + 256)) >> 9, late = ((k3 >> 4) * (8192 - (k3 >> 4))) >> 12, inn = least(250, (root((uint32_t)k3 * 8u) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - (((k3 >> 4) * (k3 >> 4)) >> 8)) * 13) >> 4, keep = span(inn, 65536 - ((k3 * 96) >> 8));
+  int32_t wait = (65536 - k3) >> 4;  // K3 draws a line along the middle of every slab within its first clicks, the gaps are dark before it is two thirds of the way up, and from there on the lines widen to the faces
+  for (int32_t i = 0; i < 4; i++) wait = (wait * wait) >> 12;
   const uint32_t lamp = stir_[2] >> 16;
   const int32_t lx = sine(lamp + 16384u), ly = sine(lamp), far = reach_ * 16;
   for (Wave& o : waves_) o.now = (o.loud * least(UP, o.age) * (300 - ((k_[3] * 2) >> 10)) / (UP << 8) * least(256, most(0, LAST - o.age))) >> 8;  // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
@@ -429,7 +433,7 @@ void draw() {
   for (int32_t k = 0; k < N * 2; k += 3 - two_) {
     const Part& b = p_[k];
     const int32_t ca = mag(b.c), na = mag(b.n), ex = ((b.A * ca + b.B * na) >> 14) + 128, ey = ((b.A * na + b.B * ca) >> 14) + 128;  // how far it goes to the side and up
-    const int32_t c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), f = ((190 + ((least(hold_, b_[k >> 1].warm) * 560 / hold_ * (k3 >> 4)) >> 12)) * (k3 >> 4)) >> 12;  // and with K3 up every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
+    const int32_t c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), f = (240 * (4096 - wait) + ((least(hold_, b_[k >> 1].warm) * 510 / hold_ * (k3 >> 4)) >> 12) * late) >> 12;  // and with K3 up every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
     for (int32_t y = (b.y >> 8) - (TY >> 8); y - ey - far < H * 256; y += TY >> 8) for (int32_t x = (b.x >> 8) - (TX >> 8); x - ex - far < W * 256; x += TX >> 8)  // it can come in on one side while it leaves on the other
       if (x + ex + far > 0 && y + ey + far > 0 && count_ < ROOM) {
         Seen& s = list_[count_++];

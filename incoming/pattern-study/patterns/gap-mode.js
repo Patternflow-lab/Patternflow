@@ -26,7 +26,7 @@
 //
 // Knob 1: Press. How much room the slabs take. Down here they are small and far apart, and the light between them is wide and soft. It opens a third of the way up. Up here they are pressed together and all that is left is thin bright slits
 // Knob 2: Slab. What they are. Down here they are round and only touch at a point, so the light is small crescents. On the way up they are drawn out and get corners. It opens at two thirds, where they are planks. Up here they are long thin bars that lie side by side in sheaves
-// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up each slab lights up along its middle and the light spreads to its faces with every click, while the gaps grow dim. Up here the gaps are black and every slab glows, and the harder it is pressed the brighter it is
+// Knob 3: Clear. Which side the light is on. It opens down here, where the slabs are black and the gaps are lit. On the way up a thin line lights up along the middle of each slab and widens to its faces with every click, while the gaps grow dim. Up here the gaps are black and every slab glows, and the harder it is pressed the whiter it burns
 // Knob 4: Split. In how many pieces they are. It opens down here, where every slab is whole. The first clicks cut each of them in two from end to end, and the cut lights up as it opens. On the way up the halves get shorter and thinner, move apart and turn away from each other. Up here there are twice as many and the gaps are short strokes all over
 
 const W = 64, H = 128, N = 10; // how many bodies there are. K4 makes two of each
@@ -120,11 +120,11 @@ function shape(s, seen) { // what K1, K2 and K4 make of each body
     for (let i = 0, e = 65535; i <= reach; i++) s.glow[i] = e, e = (e * fade) >> 14;
     for (let i = 0, last = s.glow[reach]; i <= reach; i++) s.glow[i] = (s.glow[i] - last) >> 4;
   }
-  s.gain = 256 + ((some * 150) >> 16) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 300) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15); // and the less far it gets the brighter it is
+  s.gain = 256 + ((some * 150) >> 16) + ((s.k[2] * 190) >> 16) + ((max(0, k4 - 20000) * 420) >> 16) + ((((past * past) >> 15) * 420 + ((less * less) >> 15) * 120) >> 15); // and the less far it gets the brighter it is
   s.hold = HOLD + firm * 24 + less * 4, s.hard = 20 + (firm >> 10) - ((less * 13) >> 15) + ((some * 50) >> 16) - (thin >> 11), s.pull = 9 - ((max(max(less * 2, thin * 3), some) * 9) >> 16), s.apart = 384 + ((less * 1900) >> 15) + ((some * 500) >> 16) + (thin >> 5), s.far = max(s.apart + 400, FAR - ((some * 1500) >> 16) - (thin >> 5)); // from how close they push each other off, and from how far they feel each other
   const late = max(0, k2 - 10923) >> 2, long = (k2 * 60 + late * 80 + ((late * late) >> 11) * 71 + max(0, k2 - 43691) * 90) >> 4, edge = max(3900, 65536 - k2 * 3); // how far they are drawn out, and how round their corners are
   const slim = 4096 + (k2 < 18000 ? div(k2 * 2000, 18000) : k2 < 43691 ? div((43691 - k2) * 2000, 25691) : div((43691 - k2) * 1900, 21845)); // and they are thick for that on the way up, and thin at the top
-  const tilted = (k4 * 5 + max(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 40 - max(0, k4 - 32768) * 20) >> 8, lean = min(k4, 32768) >> 5, open = min(4096, k4 * 24), cut = (min(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + max(0, k4 - 24000) * 400) >> 16); // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they get shorter and thinner, move apart and turn. They give up room from the first clicks, or they would still be shoving each other about after the hand has stopped
+  const tilted = (k4 * 5 + max(0, k4 - 24000) * 5) >> 8, shrink = (k4 * 40 - max(0, k4 - 32768) * 20) >> 8, lean = min(k4, 32768) >> 5, thinnest = k4 > 0 ? min(128, 64 + (k4 >> 7)) : 128, open = min(4096, k4 * 24), cut = (min(8192, k4 * 2) * 35) >> 12, apart = cut + ((k4 * 270 + max(0, k4 - 24000) * 400) >> 16); // the first click of K4 cuts every one of them in two from end to end. The cut comes out of the halves, and from there they get shorter and thinner, move apart and turn. They give up room from the first clicks, or they would still be shoving each other about after the hand has stopped
   s.slit = min(256, (k4 * 40) >> 10), s.dim = 256 - ((s.slit * max(0, 80 - (k4 >> 10))) >> 8); // the faces in the cut light up as it opens, and while they do all of them give a little less
   s.two = k4 > 0 ? 2 : 1, s.much = k4 > 0 ? 3072 + (min(4096, k4 >> 2) >> 2) : 4096;
   for (let i = 0; i < N; i++) {
@@ -132,7 +132,7 @@ function shape(s, seen) { // what K1, K2 and K4 make of each body
     let r = imul(b.size, (40632 + ((b.full * 24904) >>> 16)) >> 2) >> 14; // filled or not
     r = imul(r, room >> 4) >> 12;
     const out = 4096 + ((((long >> 4) * (b.long >> 4)) >> 12) * 5 >> 2), q = root(out * 4096), A = (((r * q) >> 5) * 29) >> 12, B = (div(r * 3712, q) * slim) >> 12; // how long it is for its width, 4096 to one
-    const half = (B * (8192 - open - lean)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = half + ((half * (k4 >> 4) * 14) >> 18) - cut, R2 = max(1, (B2 * (edge >> 4)) >> 12);
+    const half = (B * (8192 - open - lean)) >> 13, A2 = A - ((A * shrink) >> 14), B2 = max(thinnest, half + ((half * (k4 >> 4) * 14) >> 18) - cut), R2 = max(1, (B2 * (edge >> 4)) >> 12);
     b.T = (((b.tilt * (65536 - ((thin * 11) >> 2))) >> 16) * tilted) >> 12, b.P = (((A2 * b.slide) >> 12) * ((k4 >> 6) + (((k4 >> 6) * (k4 >> 6) * 3) >> 10))) >> 12; // how the halves are turned, how far along they are and how far across. They never touch each other
     b.Q = B - half + ((max(0, ((A2 * sine(b.T) + B2 * sine(b.T + 16384)) >> 14) - half) * open) >> 12) + apart;
     const Ae = A2 >> 4, Be = B2 >> 4, Pe = b.P >> 4, Qe = b.Q >> 4;
@@ -268,14 +268,17 @@ export function update(dt, input, params) {
   shape(s, 1);
 }
 
-export function draw(display, params) { // K3 lights the slabs from their middle line out to their faces, and the gaps go dark with it
+export function draw(display, params) {
   const s = params.st, k3 = s.k[2], { glow, bright, half, tone } = s;
-  const out = (65536 - k3) >> 8, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = (((65536 - k3) * 7) >> 3) - (imul(k3 >> 4, (65536 - k3) >> 4) >> 9), lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
+  let wait = (65536 - k3) >> 4; // K3 draws a line along the middle of every slab within its first clicks, the gaps are dark before it is two thirds of the way up, and from there on the lines widen to the faces
+  for (let i = 0; i < 4; i++) wait = (wait * wait) >> 12;
+  const open = max(0, 65536 - ((k3 * 25) >> 4)) >> 8, out = (open * (open + 256)) >> 9, soon = 4096 - wait, late = ((k3 >> 4) * (8192 - (k3 >> 4))) >> 12, inn = min(250, (root(k3 * 8) + ((k3 * 135) >> 12)) >> 1), still = ((65536 - (((k3 >> 4) * (k3 >> 4)) >> 8)) * 13) >> 4, lamp = s.stir[2] >>> 16, lx = sine(lamp + 16384), ly = sine(lamp);
   for (const o of s.waves) o.now = (div(o.loud * min(UP, o.age) * (300 - ((s.k[3] * 2) >> 10)), UP << 8) * min(256, max(0, LAST - o.age))) >> 8; // a tap comes up in a few frames and burns twice as bright where it passes, and it dies away behind more slowly than it comes. With K4 up there is more for it to light and it burns less
   const keep = imul(inn, 65536 - ((k3 * 96) >> 8)) >> 16, own = s.p.map((b, k) => { // and from there on every slab has a light of its own, for the lamp it faces, and the harder it is pressed the brighter that is
-    const c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), warm = s.b[k >> 1].warm, f = imul(190 + (imul(div(min(s.hold, warm) * 560, s.hold), k3 >> 4) >> 12), k3 >> 4) >> 12;
+    const c = (b.c * ly - b.n * lx) >> 14, p = clip((((c * c) >> 14) * 640 >> 14) - 192, 0, 256), warm = s.b[k >> 1].warm, f = (240 * soon + ((div(min(s.hold, warm) * 510, s.hold) * (k3 >> 4)) >> 12) * late) >> 12;
     return [(f * half[p]) >> 8, (f * half[256 - p]) >> 8, div(614400, max(1, b.B))];
   });
+  const blunt = min(248, (s.k[3] * 600) >> 16); // the ends of what K4 has split hardly give light, or the colour jumps where one slides past
   const list = []; // what is near enough to be seen, and where its middle is from the panel's corner
   for (let k = 0; k < N * 2; k += 3 - s.two) {
     const b = s.p[k];
@@ -296,7 +299,7 @@ export function draw(display, params) { // K3 lights the slabs from their middle
         const d = look(b, i * 1024 - x, py, R, side, whole, in_), h = met.v * side + mid < 0 ? d + whole * 4 : d;
         if (d >= far) continue;
         if (h < one[i]) two[i] = one[i], one[i] = h; else if (h < two[i]) two[i] = h; // how far off the nearest two faces are, which together is how wide the gap is
-        const g = (glow[max(0, d) >> 4] * (side ? (soft * (s.slit + (((256 - s.slit) * clip(met.v * side + mid + 128, 0, 256)) >> 8))) >> 8 : soft)) >> 8, c = (met.x * lx + met.y * ly) >> 14;
+        const end = (met.x * b.c + met.y * b.n) >> 20, lit = side ? (((soft * (s.slit + (((256 - s.slit) * clip(met.v * side + mid + 128, 0, 256)) >> 8))) >> 8) * (256 - ((end * end * blunt) >> 16))) >> 8 : soft, g = (glow[max(0, d) >> 4] * lit) >> 8, c = (met.x * lx + met.y * ly) >> 14;
         if (met.e) E[i] += ((g * g) >> 8) * (met.e >> 6), D[i] += (g * met.e) >> 14;
         S[i] += g, X[i] += (g * met.x) >> 14, Y[i] += (g * met.y) >> 14, L[i] += (g * ((c * c) >> 14)) >> 14;
       }
