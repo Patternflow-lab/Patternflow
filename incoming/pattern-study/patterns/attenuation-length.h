@@ -19,7 +19,7 @@
 // do more of them look. The colour of a depth stands in a table that is mixed
 // again only while a pulse runs. An LED on the back of a cut, or on a wall that
 // is about to end, looks twice. There are no divisions and no floats in the
-// drawing. 13.8 KB of statics, no PFMem.
+// drawing. 10.0 KB of statics, no PFMem.
 
 #pragma once
 #include <Arduino.h>
@@ -44,7 +44,7 @@ constexpr int32_t DEEP = 4096, STEPS = DEEP >> 5;
 constexpr float LOW_[4] = {-0.25f, 0.0f, -1.0f, 0.06f}; constexpr float SPAN[4] = {52429.0f, 32768.0f, 32768.0f, 69719.0f};
 // The picture goes from one click of a knob to the next at one speed and gets there in this long, 1024 to a second. It sets off in the frame the knob moves.
 constexpr int32_t GLIDE = 136;
-// The three ways a wall goes: up its face, along its edge, and through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
+// The three ways a wall goes: up its face and along its edge, and the third goes through it to the next one. How much of a round goes by in an LED, 1048576 to all of it, in a step down, and how many steps down a round is.
 constexpr int32_t PER[3] = {6800, 8500, 28600}, RATE[3] = {1862, 1781, 4096}, BACK[3] = {36909876, 9646899, 33554432};
 // How thick a wall is, 65536 to the way to the next one, how much of its round it is tall before the gap to the one under it, and how many boards it is sawn into, as a power of two. How far above its end it begins to cool.
 constexpr int32_t THICK = 4400, TALL = 56000, MANY = 3, WANE = 12000;
@@ -159,7 +159,7 @@ void update(float dt, const InputFrame& input) {
   }
 }
 
-// What is met straight down from an LED: which wall, which side of it, how far down, and how much of it is there, 256 to all. A way down that is outside jumps straight to where it comes in again. It looks past the wall but, as far as its end. Where both stacks are cut in the same place the one that has cooled less is seen.
+// What is met straight down from an LED: which side of which wall and how far down. It also says how much of the wall is there, 256 to all. A way down that is outside jumps straight to where it comes in again. It looks past the wall but, as far as its end. Where both stacks are cut in the same place the one that has cooled less is seen.
 template <bool BUT> static void see(int32_t x, int32_t o, int32_t but) {
   int32_t hit = 8 << 16, end = deep_, there = 256, left = 0, cold = -1;
   for (int32_t f = 0; f < 2 && end; f++) {
