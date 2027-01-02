@@ -48,12 +48,12 @@ constexpr int32_t DEEP[3] = {53248, 26624, 12288};
 // How far round each place is from the one before, 2^32 to a round, and the same 65536 to a round: 32 degrees. How many slabs on, one stands on the same side again, 16384 to one, with K2 down, what the middle adds, and what the top takes back. How far off the light they face, and how crooked they stand, 65536 to a round.
 constexpr uint32_t ROUND = 381774871u;
 constexpr int32_t NEXT = 5825, SIDES[3] = {24576, 40960, 16384}, FACE = 10000, LOOSE = 3651;
-// How far from the middle a slab ends, 4096 to one, and how much farther some do. How far the eye sways. And how much of its edge K3 bends round the middle, 16384 to all of it.
-constexpr int32_t REACH[2] = {2540, 1393}, ASIDE[2] = {655, 901}, ARC = 11469;
+// How far from the middle a slab ends, 4096 to one, and how much farther some do. How far the eye sways. How much of its edge K3 bends round the middle, 16384 to all of it, and how much farther out that pushes it. And how much faster K3 and K4 go at either end than halfway.
+constexpr int32_t REACH[2] = {2540, 1393}, ASIDE[2] = {655, 901}, ARC = 11141, BOW = 4096, LEAN = 5215;
 // Where the bottom lies, 16 to an LED, and how far that wanders.
 constexpr int32_t LOOK[4] = {504, 1016, 128, 320};
 // How thick a slab is with K1 down, 65536 to one. How light the top sides are, and how much lighter some. And how light a wall is right at the eye, and how much lighter two deep, 256 to one.
-constexpr int32_t WALL = 1311, TOP[2] = {70, 120}, CLOSE[2] = {76, 184};
+constexpr int32_t WALL = 1311, TOP[2] = {84, 150}, CLOSE[2] = {76, 184};
 // A light starts just behind the eye at a speed, and the air holds it to another, 2^20 to one deep and by the 1024th of a second. How deep it is seen, how many there may be, and how long until the next.
 constexpr int32_t DROP[2][2] = {{-1258291, 2560}, {393216, 2560}}, AIR = 6144, LAST = 10485760, LAMPS = 12, AGAIN = 614, KINDLE = 82, WAIT[2] = {3072, 2560};
 // A wall by day, from turned away to turned to the light, and with a light going by.
@@ -94,6 +94,7 @@ static int32_t sine(int32_t t) {  // 65536 to a turn, 16384 to one
   return t & 32768 ? -r : r;
 }
 static inline int32_t cosine(int32_t t) { return sine(t + 16384); }
+static inline int32_t lean(int32_t k) { return k + ((sine(k) * LEAN) >> 14); }
 static int32_t two(int32_t x) {  // 2 to the x 65536ths, 16384 to one
   const int32_t i = x >> 16, f = (x >> 8) & 255, m = two_[f] + (((two_[f + 1] - two_[f]) * (x & 255)) >> 8);
   return i > 0 ? m << (i - 1) : i < -30 ? 0 : m >> (1 - i);
@@ -139,7 +140,7 @@ void update(float dt, const InputFrame& input) {
     k_[i] += !on_ || t >= left_[i] ? to - k_[i] : (to - k_[i]) * t / left_[i], left_[i] -= t;
   }
   on_ = 1;
-  const int32_t k1 = k_[0], k2 = k_[1], k3 = k_[2], k4 = k_[3];
+  const int32_t k1 = k_[0], k2 = k_[1], k3 = lean(k_[2]), k4 = lean(k_[3]);
   at_ += (DOWN * t) >> 4;  // 65536 to a place
   while (at_ >= 65536) at_ -= 65536, n_++;
   for (int32_t i = 0; i < 5; i++) sway_[i] += SWAY[i] * (uint32_t)t;
@@ -162,12 +163,12 @@ void update(float dt, const InputFrame& input) {
   }
 
   const int32_t sides = k2 < 32768 ? SIDES[0] + ((k2 * SIDES[1]) >> 15) : SIDES[0] + SIDES[1] - (((k2 - 32768) * SIDES[2]) >> 15);  // how many slabs on, one stands on the same side again
-  const int32_t w = k1 - ((most(0, k1 - 32768) * 7) >> 4);  // it fills up more slowly once K1 is past the middle
+  const int32_t w = k1 < 32768 ? (((k1 >> 1) * ((k1 + 65536) >> 1) >> 14) * 2) / 3 : k1 - (((k1 - 32768) * 7) >> 4);  // a wall far down looks no longer for being thicker, so it grows faster and faster up to the middle. After that there is less and less left to fill
   const int32_t gone = (GAP * (at_ >> 2)) >> 14, thick = WALL + (((((STEP * sides) >> 14) * (w >> 2)) >> 14) * two(-((k4 * 5) >> 2)) >> 14);
   const int32_t deep = DEEP[0] - ((DEEP[1] * (k4 >> 2)) >> 14), arc = (ARC * (k3 >> 2)) >> 14, turn = (int32_t)(sway_[4] >> 16);
   const int32_t ca = (ASIDE[0] * sine((int32_t)(sway_[0] >> 16))) >> 14, cb = (ASIDE[1] * sine((int32_t)(sway_[1] >> 16))) >> 14, lx = cosine(turn), ly = sine(turn);
   mx_ = LOOK[0] + ((LOOK[2] * sine((int32_t)(sway_[2] >> 16))) >> 14), my_ = LOOK[1] + ((LOOK[3] * sine((int32_t)(sway_[3] >> 16))) >> 14);  // 16 to an LED
-  const int32_t up = most(0, k1 - 32768) >> 1, bare = (up * (49152 - up)) >> 15;  // past the middle K1 lights the top sides too
+  const int32_t up = most(0, k1 - 32768) >> 1, bare = up * (up + 8192) / 24576;  // past the middle K1 lights the top sides too, and most of that comes at the end
   slabs_ = 0;
   for (int32_t j = 0; j < SLABS; j++) {
     const uint32_t n = n_ + (uint32_t)j, l = n % (uint32_t)SPLIT, m = n - l;
@@ -175,7 +176,7 @@ void update(float dt, const InputFrame& input) {
     const int32_t z = first + (((int32_t)l * GAP * open) >> 12), under = z + thick, left = deep - (z >> 4);
     if (under < NEAR * 2 || left <= 0 || (l && open <= 0)) continue;
     const int32_t crook = own(m, n, 0, open), a = turn + FACE + (((k2 >> 1) * (((int32_t)(m * ROUND) >> 16) + (((int32_t)l * NEXT * open) >> 12))) >> 14) + (((crook - 32768) * LOOSE) >> 16);
-    const int32_t nx = cosine(a), ny = sine(a), r = REACH[0] + ((REACH[1] * own(m, n, 1, open)) >> 16), out = r - ((nx * ca + ny * cb) >> 14);
+    const int32_t nx = cosine(a), ny = sine(a), r = ((REACH[0] + ((REACH[1] * own(m, n, 1, open)) >> 16)) * (16384 + ((BOW * (k3 >> 2)) >> 14))) >> 14, out = r - ((nx * ca + ny * cb) >> 14);
     const Edge e0 = edge(most(z, NEAR), out, r, arc), e1 = edge(under, out, r, arc);
     const int32_t d1 = least(e1.d, e0.d - 16384), w1 = e0.w - (int32_t)(((int64_t)(e0.w - e1.w) * (65536 - k3)) >> 16);  // no wall is thinner than an LED
     const int64_t steep = (int64_t)(e0.w - w1) * 16384 / (e0.d - d1);
