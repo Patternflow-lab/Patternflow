@@ -25,7 +25,7 @@
 // Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
 // Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points. On the way up each point grows a tail at both ends until the tails run past each other, and at the top there are sixty-four sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads, and where the points no longer touch they hang on them like beads. On the way up the beads run together, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
-// Knob 3: Pair. Whether there are two eyes or one. It opens down here with two, and the strokes that leave the one arrive at the other. On the way up the second moves off over the edge, the strokes that were tied to it open, the first comes to the middle, and at the top everything winds round that one alone.
+// Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
 // Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling. Down here it all swells, and the strokes run straight out of the one eye and into the other. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
 
 #pragma once
@@ -45,7 +45,7 @@ constexpr int FRAME_W = 64;
 constexpr int FRAME_H = 128;
 
 constexpr int32_t W = FRAME_W, H = FRAME_H, N = 256, M = 16, C = 8;  // how many points a sheet has, and through how many of the sheets a stroke can be drawn, with the middle one
-constexpr float LOW_[4] = {-1.0f, 0.0f, -1.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
+constexpr float LOW_[4] = {-1.0f, 1.0f, -1.0f, -1.0f}, HIGH_[4] = {1.0f, 4.0f, 1.0f, 1.0f};
 // The sheet, 256 to an LED. It is twice as wide as the panel and half as high again. And one, where it has to be fine.
 constexpr int32_t WIDE = 32256, TALL = 48640, Q = 16777216;
 // How many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends.
@@ -59,7 +59,7 @@ constexpr int32_t AWAY[3] = {12800, 15200, 6200}, PACE[5] = {157220, 252919, 129
 // How fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round.
 constexpr int32_t SPRING[4] = {943, 210000, 346000, 615200};
 // How fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over.
-constexpr int32_t KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 2600000;
+constexpr int32_t KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 512, CATCH = 1800000;
 // How fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED.
 constexpr int32_t STREAM = 59, DRIFT[2] = {59, 92};
 // How many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more.
@@ -179,9 +179,9 @@ void update(float dt, const InputFrame& input) {
 }
 
 static inline void place(int32_t x, int32_t y, int32_t k) {  // where a point lies on the sheet that k was worked out for
-  const int32_t vx = 2048 + ((gr_[k] * x - gi_[k] * y) >> 14), vy = (gr_[k] * y + gi_[k] * x) >> 14, under = most((vx * vx + vy * vy) >> 9, 64);
+  const int32_t vx = 2048 + ((gr_[k] * x - gi_[k] * y) >> 14), vy = (gr_[k] * y + gi_[k] * x) >> 14, under = most((int32_t)(((int64_t)vx * vx + (int64_t)vy * vy) >> 9), 64);
   const int32_t ux = (er_[k] * x - ei_[k] * y) >> 14, uy = (er_[k] * y + ei_[k] * x) >> 14, over = over_ = 2147483647 / under;
-  sx_[k] = clip(mul(ux * vx + uy * vy, over, 28) + cx_, -16000, 16000), sy_[k] = clip(mul(uy * vx - ux * vy, over, 28) + cy_, -16000, 20000);  // 64 to an LED
+  sx_[k] = clip((int32_t)((((int64_t)ux * vx + (int64_t)uy * vy) * over) >> 28) + cx_, -16000, 16000), sy_[k] = clip((int32_t)((((int64_t)uy * vx - (int64_t)ux * vy) * over) >> 28) + cy_, -16000, 20000);  // 64 to an LED
 }
 static inline bool width(int32_t k, int32_t i, int32_t slip, int32_t edge) {  // how broad it is there, how bright and what colour. It is not there at all when there is no room
   const int64_t wide = ((int64_t)slip * least(over_, 1048576) * grow_[k]) >> 32;
@@ -270,7 +270,7 @@ void draw() {
   const int32_t k1 = at_[0] >> 2, k2 = at_[1] >> 8, k3 = at_[2] >> 2, k4 = at_[3] >> 2;
   const int32_t aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(turn_, STEP, 20), size = mag(move), swell = mul(size, sine(aim + 16384), 14), spin = mul(mul(move, sine(aim), 14), 10430, 12);
   const int32_t half = least(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), REACH / ((swell >> 8) + 1));
-  fat_ = 30 + ((k2 * 34) >> 8) + ((k2 * k2 * 7) >> 16);  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
+  fat_ = ((k2 * 82) >> 8) - 38;  // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch
   const int32_t fine = clip(130 - fat_, 0, 20), sway = fine * 2;  // how much of a fine one fades when it runs fast
   const int32_t few = least(786432 / half, 256);
   share_ = (few * (few + 256)) >> 9, most_ = DUST[0] + ((k2 * k2 * DUST[1]) >> 16);  // the longer they are the fewer there is room for

@@ -23,12 +23,12 @@
 // Round:   835
 // ===============================
 // @matrix 64x128
-// @knobs Again=-1..1, Weight=0..4, Pair=-1..1, Turn=-1..1
+// @knobs Again=-1..1, Weight=1..4, Pair=-1..1, Turn=-1..1
 // Buttons: K4 tap throws the sheets back through true and over to the other side. They start in the frame it is pressed, the strokes draw in to their points within a fifth of a second and come out wound the other way and in the other colour. Pressed again at once it has less strength.
 //
 // Knob 1: Again. How many times the sheet is laid on itself. Down here it is three times and there is nothing but points. On the way up each point grows a tail at both ends until the tails run past each other, and at the top there are sixty-four sheets and a few long strokes that go from the one eye to the other without a break.
 // Knob 2: Weight. How broad a stroke is for how far the sheets have slipped. Down here they are threads, and where the points no longer touch they hang on them like beads. On the way up the beads run together, and at the top there are a few bands, broad as a finger at the rim. The broader they are the fewer there is room for.
-// Knob 3: Pair. Whether there are two eyes or one. It opens down here with two, and the strokes that leave the one arrive at the other. On the way up the second moves off over the edge, the strokes that were tied to it open, the first comes to the middle, and at the top everything winds round that one alone.
+// Knob 3: Pair. How near the two eyes are to each other. In the middle, where it opens, they are far apart and the strokes that leave the one arrive at the other. On the way down the second goes off over the edge, the strokes that were tied to it open, and at the bottom everything winds round one eye alone, high up in the panel. On the way up the two draw close together in the middle, the strokes between them curl up tight, and the broad ones run round both.
 // Knob 4: Turn. How much of the step from sheet to sheet is turning and how much is swelling. Down here it all swells, and the strokes run straight out of the one eye and into the other. In the middle, where it opens, they wind. At the top it all turns, and they close to rings.
 
 const W = 64, H = 128, N = 256, M = 16, C = 8; // how many points a sheet has, and through how many of the sheets a stroke can be drawn, with the middle one
@@ -36,7 +36,7 @@ const { max, min, abs, floor, imul, trunc } = Math;
 const clip = (v, a, b) => (v < a ? a : v > b ? b : v);
 const div = (a, b) => trunc(a / b);
 const mul = (a, b, n) => floor((a * b) / n); // what a 64 bit product holds, shifted down
-const LOW = [-1, 0, -1, -1], HIGH = [1, 4, 1, 1];
+const LOW = [-1, 1, -1, -1], HIGH = [1, 4, 1, 1];
 const WIDE = 32256, TALL = 48640; // the sheet, 256 to an LED. It is twice as wide as the panel and half as high again
 const Q = 16777216; // one, where it has to be fine
 const LAID = [3072, 3904, 1216]; // how many sheets lie over the middle one and how many under it, 256 to one: so many at the opening, and K1 adds this, and that at both ends
@@ -45,7 +45,7 @@ const EYE = [2100, 1500, 4200, 1800], LIES = [7000, -11000, -2200]; // how far t
 const AWAY = [12800, 15200, 6200]; // where the other eye is: 64 LEDs over how far off it is, 16384 to one, in the middle of K3, and by how much more or less at its ends, and how far it swings round the first, 65536 to a full turn
 const PACE = [157220, 252919, 129877, 280262, 88863]; // how fast those five go, 2^32 to a round in a millisecond
 const SPRING = [943, 210000, 346000, 615200]; // how fast the sheets' own time goes, 2^20 to a second in a millisecond, what slows them, how hard they are shaken, 2^20 to one, and how fast the shaking goes round
-const KICK = 1700000, REST = 1200, PUSH = 64, RUSH = 192, CATCH = 2600000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
+const KICK = 1900000, REST = 1200, PUSH = 64, RUSH = 512, CATCH = 1800000; // how fast a tap throws the sheets, 2^20 to as far as they hang from true in a second, how long until it has all its strength again, how many milliseconds it pushes for, how much faster their time goes right after it, 256 to as fast again, and what slows them then once they are over
 const STREAM = 59, DRIFT = [59, 92]; // how fast the points run up through the sheets, 65536 to one sheet in a millisecond, and how fast the first sheet slides, 65536 to an LED
 const DUST = [1700, 250]; // how many points there are at most, 16 to one: so many at the low end of K2, and how many more a quarter of the way up. Halfway it is four times as many more
 const BEND = 160000; // how much a piece of a stroke may bend: as long as it is, 64 to an LED, by how far it turns, 256 to a radian
@@ -143,7 +143,7 @@ export function update(dt, input, params) {
 }
 
 function place(s, x, y, k) { // where a point lies on the sheet that k was worked out for
-  const vx = 2048 + ((s.gr[k] * x - s.gi[k] * y) >> 14), vy = (s.gr[k] * y + s.gi[k] * x) >> 14, under = max((vx * vx + vy * vy) >> 9, 64);
+  const vx = 2048 + ((s.gr[k] * x - s.gi[k] * y) >> 14), vy = (s.gr[k] * y + s.gi[k] * x) >> 14, under = max(floor((vx * vx + vy * vy) / 512), 64);
   const ux = (s.er[k] * x - s.ei[k] * y) >> 14, uy = (s.er[k] * y + s.ei[k] * x) >> 14, over = s.over = div(2147483647, under);
   s.sx[k] = clip(mul(ux * vx + uy * vy, over, 268435456) + s.ax, -16000, 16000), s.sy[k] = clip(mul(uy * vx - ux * vy, over, 268435456) + s.ay, -16000, 20000); // 64 to an LED
 }
@@ -217,7 +217,7 @@ export function draw(display, params) {
   const k1 = at[0] >> 2, k2 = at[1] >> 8, k3 = at[2] >> 2, k4 = at[3] >> 2;
   const aim = AIM[0] + ((k4 * AIM[1]) >> 14), move = mul(s.turn, STEP, 1048576), size = abs(move), swell = mul(size, sine(aim + 16384), 16384), spin = mul(mul(move, sine(aim), 16384), 10430, 4096);
   const half = min(LAID[0] + ((k1 * LAID[1]) >> 14) + ((((k1 * k1) >> 14) * LAID[2]) >> 14), div(REACH, (swell >> 8) + 1));
-  const fat = s.fat = 30 + ((k2 * 34) >> 8) + ((k2 * k2 * 7) >> 16), fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
+  const fat = s.fat = ((k2 * 82) >> 8) - 38, fine = clip(130 - fat, 0, 20), sway = fine * 2; // how broad a stroke is for how far the sheets have slipped, 128 to where the points touch. And how much of a fine one fades when it runs fast
   const few = min(div(786432, half), 256);
   s.share = (few * (few + 256)) >> 9, s.most = DUST[0] + ((k2 * k2 * DUST[1]) >> 16); // the longer they are the fewer there is room for
   const calm = 20480 - ((abs(k3) * 13) >> 4), ax = (((wave(s, 0) * EYE[0] + wave(s, 1) * EYE[1]) >> 14) * calm) >> 14, ay = LIES[0] + ((abs(k3) * LIES[k3 < 0 ? 1 : 2]) >> 14) + ((((wave(s, 2) * EYE[2] + wave(s, 3) * EYE[3]) >> 14) * calm) >> 14);
