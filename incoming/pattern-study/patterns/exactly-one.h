@@ -16,7 +16,7 @@
 // Buttons: K1 tap sends a ring of heat through the lace. In the frame it is pressed it starts at the lit stick nearest the middle, runs out to the edges, and every stick it passes flares up and cools again, those that had gone dark too. A tap that comes soon after another has less to give
 // Knob 1: Stretch. How long the sticks are. Down here each is drawn in to a single point that burns the whiter for it, and the lace is a field of stars. On the way up they cool and the light runs out of them along the sticks. It opens in the middle, where each just reaches the next. Up here they run on past their neighbours into the dark and cross one another like the threads of a cloth
 // Knob 2: Glow. How long a stick goes on burning and how much it heats what lies beside it. Down here only the growing rim is lit and rings of it run through the dark. It opens in the middle, where the whitest sticks have a violet rim. From there up the rims fill the gaps between the sticks, and up here nothing goes out and the panel is one hot sheet with a few dark windows
-// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them and cools as they do. Up here the whole panel is a window
+// Knob 3: Glass. How much of the lace has set to glass. It opens down here, where all of it is sticks. On the way up a diamond of panes grows out of the middle of the panel. In there the sticks are the lead and stay black, and their light stands in the squares between them. The glass is as hot as the lace at first and cools as it sets. Up here the whole panel is a window and its rose has gone through violet to the blue of ice
 // Knob 4: Swell. How far the lace is pushed up from behind. It opens down here, where it hangs flat. On the way up a ball rises in the middle and grows until it fills the panel. The squares on top of it get as wide as a thumb and those at its rim are squeezed to hairs
 
 #pragma once
@@ -59,8 +59,8 @@ constexpr int32_t SOFT = 500;
 constexpr int32_t DARK = 44;
 // As many as can grow at once.
 constexpr int32_t ENDS = 768;
-struct Stop { int32_t at; uint32_t c; };
-constexpr Stop INK[7] = {{0, 0}, {36, 0x080024}, {87, 0x480054}, {138, 0xc4004e}, {189, 0xff3668}, {230, 0xffc4c4}, {255, 0xfffcf6}};
+struct Stop { int32_t at; uint32_t c, ice; };  // how hot, and the light of a stick and of cold glass at that
+constexpr Stop INK[7] = {{0, 0, 0}, {36, 0x080024, 0x000824}, {87, 0x480054, 0x001c5a}, {138, 0xc4004e, 0x0054b4}, {189, 0xff3668, 0x00a8e8}, {230, 0xffc4c4, 0xa0ecff}, {255, 0xfffcf6, 0xf4feff}};
 
 float stretchK = 0.0f, glowK = 2.0f, glassK = 0.0f, swellK = 0.06f;  // where the Lab opens them
 
@@ -69,7 +69,7 @@ static uint32_t seed_;
 static uint8_t age_[SPOTS_ALL], old_[SPOTS_ALL];  // how many rounds ago a stick was laid, and how old the one was that it took the place of
 static uint16_t ends_[ENDS], next_[ENDS];
 static int32_t wx_[WAVES], wy_[WAVES], wt_[WAVES], ws_[WAVES], rest_;
-static uint32_t tone_[256];
+static uint32_t tone_[256], ice_[256], glass_[256];
 static uint16_t ease_[65];  // how bright so many 64ths of an LED's worth of a stick are, 256 to a whole one
 constexpr int32_t WIDE = W + 2;  // a line may run half over the rim, so there is one LED more on every side
 static uint8_t key_[WIDE * (H + 2)];  // how warm an LED is
@@ -137,7 +137,8 @@ void setup() {
   for (int32_t i = 0; i < WAVES; i++) wx_[i] = wy_[i] = ws_[i] = 0, wt_[i] = -1;
   for (int32_t i = 0, j = 1; i < 256; i++) {
     while (i > INK[j].at) j++;
-    tone_[i] = mix(INK[j - 1].c, INK[j].c, (i - INK[j - 1].at) * 256 / (INK[j].at - INK[j - 1].at));
+    const int32_t part = (i - INK[j - 1].at) * 256 / (INK[j].at - INK[j - 1].at);
+    tone_[i] = mix(INK[j - 1].c, INK[j].c, part), ice_[i] = mix(INK[j - 1].ice, INK[j].ice, part);
   }
   memset(age_, NONE, sizeof age_), memset(old_, NONE, sizeof old_);
   memset(pane_, 255, sizeof(pane_));
@@ -324,24 +325,34 @@ void draw() {
   wait_ = 0;
   if (edge) for (int32_t y = -2; y < 2; y++) widen(y);
   else memset(pane_, 255, sizeof(pane_));
+  const int32_t set = clip((((k3 >> 7) - 64) * 342) >> 8, 0, 256);  // how far the glass has cooled, 256 to ice. It stays as hot as the lace for a quarter of the turn
+  for (int32_t i = 0; edge && i < 256; i++) glass_[i] = mix(tone_[i], ice_[i], set);
   uint8_t* pane = pane_;
   for (int32_t o = WIDE + 1, y = 0; y < H; y++, o += 2) {
     if (edge) widen(y + 2);
-    const int32_t down = mag(2 * y - 127);
-    for (int32_t x = 0; x < W; x++, o++, pane++) {
+    const uint8_t *r0 = rows_[0], *r1 = rows_[1], *r2 = rows_[2], *r3 = rows_[3], *r4 = rows_[4];
+    int32_t in = edge - (63 * 2 + mag(2 * y - 127)) * 32;  // how far inside the glass an LED is. 643 is all the way
+    for (int32_t x = 0; x < W; x++, o++, pane++, in += x <= 31 ? 128 : x > 32 ? -128 : 0) {
       const uint8_t* at = key_ + o;
-      const int32_t glass = edge ? clip(((edge - (mag(2 * x - 63) * 2 + down) * 32) * 102) >> 8, 0, 256) : 0;
-      int32_t h = 0;
-      if (glass < 256) {
-        h = *at;
-        if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
-      }
-      if (glass) {
-        const int32_t by = (most(most(most(rows_[0][x], rows_[1][x]), most(rows_[2][x], rows_[3][x])), rows_[4][x]) * thin) >> 8, turn = (glass * 3) >> 1, has = least(by, *pane + rise);
+      uint32_t c;
+      if (in >= 3) {
+        const int32_t by = (most(most(most(r0[x], r1[x]), most(r2[x], r3[x])), r4[x]) * thin) >> 8, has = least(by, *pane + rise), lead = *at;
         *pane = (uint8_t)has;
-        h = most((h * clip(384 - turn, 0, 256)) >> 8, (most(has - *at, 0) * least(turn, 256)) >> 8);
-      } else if (edge) *pane = 255;
-      const uint32_t c = tone_[h];
+        int32_t lit = most(has - lead, 0);
+        if (in >= 643) c = lit ? glass_[lit] : 0;
+        else {
+          const int32_t turn = (((in * 102) >> 8) * 3) >> 1;
+          int32_t h = lead;
+          if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
+          h = (h * clip(384 - turn, 0, 256)) >> 8, lit = (lit * least(turn, 256)) >> 8;
+          c = lit > h ? glass_[lit] : tone_[h];
+        }
+      } else {
+        int32_t h = *at;
+        if (lost < 255) h = most(h, most(most(at[-1], at[1]), most(at[-WIDE], at[WIDE])) - lost);
+        if (edge) *pane = 255;
+        c = tone_[h];
+      }
       PFCanvas::setPixel(x, y, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
     }
   }
